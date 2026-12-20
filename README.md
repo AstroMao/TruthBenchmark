@@ -14,14 +14,14 @@
   <a href="README.ko.md">한국어</a> &nbsp;·&nbsp;
   <a href="https://github.com/yunjingyu/TruthBenchmark/releases/latest"><strong>Download for Windows</strong></a> &nbsp;·&nbsp;
   <a href="#install">One-line install</a> &nbsp;·&nbsp;
+  <a href="assets/comparison.png">Comparison board</a> &nbsp;·&nbsp;
   <a href="docs/video.md">Video export</a> &nbsp;·&nbsp;
   <a href="CONTRIBUTING.md">Contribute</a> &nbsp;·&nbsp;
   <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
-  <a href="assets/comparison.png"><img src="assets/comparison.png" width="100%" alt="Comparison board with three models ready to run, a question grid and a performance panel"></a><br>
-  <sub>Comparison board before the first question. Model A, B and C are display labels.</sub>
+  <a href="assets/mistral-nano-vs-qwen4.gif"><img src="assets/mistral-nano-vs-qwen4.gif" width="100%" alt="Mistral 5 Nano vs Qwen4 across 200 questions"></a>
 </p>
 
 **One GPU is enough.** Run one model, switch models on your server and open both records together. If you have several servers, you can run them in parallel and watch each model progress independently.

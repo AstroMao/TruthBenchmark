@@ -14,14 +14,14 @@
   <a href="README.md">English</a> &nbsp;·&nbsp;
   <a href="https://github.com/yunjingyu/TruthBenchmark/releases/latest"><strong>Windows 다운로드</strong></a> &nbsp;·&nbsp;
   <a href="#설치">한 줄 설치</a> &nbsp;·&nbsp;
+  <a href="assets/comparison.png">비교 보드</a> &nbsp;·&nbsp;
   <a href="docs/video.md">영상 저장</a> &nbsp;·&nbsp;
   <a href="CONTRIBUTING.md">기여</a> &nbsp;·&nbsp;
   <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center">
-  <a href="assets/comparison.png"><img src="assets/comparison.png" width="100%" alt="문항별 판정과 생성 속도를 표시하는 세 모델 비교 보드"></a><br>
-  <sub>채점 전 비교 보드 · 모델 이름은 예시입니다.</sub>
+  <a href="assets/mistral-nano-vs-qwen4.gif"><img src="assets/mistral-nano-vs-qwen4.gif" width="100%" alt="Mistral 5 Nano와 Qwen4의 200문항 비교"></a>
 </p>
 
 **GPU 한 장으로도 비교할 수 있어요.** 모델을 하나씩 실행한 뒤 저장된 기록을 함께 열면 됩니다. 서버가 여러 대라면 동시에 실행할 수 있습니다.

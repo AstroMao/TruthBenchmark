@@ -25,7 +25,7 @@
 </p>
 
 <p align="center">
-  <a href="assets/answer-replay.gif"><img src="assets/answer-replay.gif" width="100%" alt="Mistral 5 Nano 두 팩이 51번을 동시에 풀고 우측 패널에 각 Python 답변이 표시됩니다. 둘 다 테스트 43개를 통과했습니다."></a>
+  <a href="assets/nano-dual-live-26a9bc4e.gif"><img src="assets/nano-dual-live-26a9bc4e.gif" width="100%" alt="Mistral 5 Nano 두 팩이 51번을 동시에 풀고 우측 패널에 각 Python 답변이 표시됩니다. 둘 다 테스트 43개를 통과했습니다."></a>
 </p>
 
 **GPU 한 장으로도 비교할 수 있어요.** 모델을 하나씩 실행한 뒤 저장된 기록을 함께 열면 됩니다. 서버가 여러 대라면 동시에 실행할 수 있습니다.

@@ -24,6 +24,10 @@
   <a href="assets/mistral-nano-vs-qwen4.gif"><img src="assets/mistral-nano-vs-qwen4.gif" width="100%" alt="Mistral 5 Nano와 Qwen4의 200문항 비교"></a>
 </p>
 
+<p align="center">
+  <a href="assets/answer-replay.gif"><img src="assets/answer-replay.gif" width="100%" alt="51번 문항에서 Mistral 5 Nano가 Python 답변을 작성하고 테스트 43개를 모두 통과하는 모습"></a>
+</p>
+
 **GPU 한 장으로도 비교할 수 있어요.** 모델을 하나씩 실행한 뒤 저장된 기록을 함께 열면 됩니다. 서버가 여러 대라면 동시에 실행할 수 있습니다.
 
 ## 설치

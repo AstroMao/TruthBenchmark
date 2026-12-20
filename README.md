@@ -24,6 +24,10 @@
   <a href="assets/mistral-nano-vs-qwen4.gif"><img src="assets/mistral-nano-vs-qwen4.gif" width="100%" alt="Mistral 5 Nano vs Qwen4 across 200 questions"></a>
 </p>
 
+<p align="center">
+  <a href="assets/answer-replay.gif"><img src="assets/answer-replay.gif" width="100%" alt="Mistral 5 Nano writes a Python answer for question 51 and passes all 43 tests"></a>
+</p>
+
 **One GPU is enough.** Run one model, switch models on your server and open both records together. If you have several servers, you can run them in parallel and watch each model progress independently.
 
 ## Install

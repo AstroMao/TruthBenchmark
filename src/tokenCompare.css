@@ -1,0 +1,30 @@
+#modal.tokenDialog{width:min(96vw,1560px);height:min(91vh,1100px);overflow:hidden}
+#modal.tokenDialog[open]{display:flex;flex-direction:column}
+.tokenView{flex:1;display:flex;flex-direction:column;min-height:0;background:#14181e}
+.tokenTools,.tokenCaption{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:15px 20px 0}
+.tokenTools input{width:180px;flex:1;max-width:340px}
+.tokenTools select,.tokenTools input{font-size:13px;height:34px;min-width:0}
+.tokenCaption{font-size:13px;padding:11px 20px 15px;color:#c9d5dc}
+.tokenCaption small{font-size:12px;color:var(--sub)}
+.tokenScroll{overflow:auto;flex:1;min-height:0;border-top:1px solid #343c46;scrollbar-gutter:stable}
+.tokenScroll table{width:100%;border-collapse:separate;border-spacing:0;table-layout:auto;font-size:13px;text-align:left}
+.tokenScroll th,.tokenScroll td{padding:0;border-bottom:1px solid #2b323c;min-width:190px;vertical-align:middle}
+.tokenScroll th:first-child{position:sticky;left:0;background:#191e25;min-width:260px;width:30%;z-index:1}
+.tokenScroll thead th{position:sticky;top:0;padding:14px 18px;background:#20262e;z-index:2;box-shadow:0 2px 0 #333d49}
+.tokenScroll thead th:first-child{z-index:3;background:#20262e}
+.tokenScroll thead th:last-child:not([style]),.tokenScroll .tokenGap{min-width:105px;text-align:right;padding:0 20px;white-space:nowrap}
+.tokenScroll thead th div{color:var(--series);font-size:14px;overflow-wrap:anywhere}
+.tokenScroll strong{display:block;font-size:23px;letter-spacing:-.02em;margin:4px 0}
+.tokenScroll small{display:block;font-weight:450;color:var(--sub);font-size:12px}
+.tokenScroll tr.current th{box-shadow:inset 3px 0 #3ee0b6}
+.tokenScroll tbody tr:hover>*{background:#212931}
+.tokenScroll button{height:auto;display:block;width:100%;font-weight:520;padding:13px 18px;text-align:left;background:transparent;border:0;white-space:normal;border-radius:0}
+.tokenScroll button:hover{background:#293641}
+.tokenScroll button>div{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.tokenScroll button b,.tokenGap{font-size:16px;font-weight:650}
+.tokenScroll th button span{display:block;line-height:1.45;margin-top:4px;overflow-wrap:anywhere}
+.tokenScroll i,.tokenScroll em{display:block;border-radius:5px;height:6px}
+.tokenScroll i{background:#353d47;margin-top:8px}
+.tokenScroll em{background:var(--series)}
+.tokenScroll .noTokens td{text-align:center;padding:36px;color:var(--sub)}
+@media(max-width:1250px){#workspace .bar{gap:5px}#workspace .bar .tiny{padding:5px 6px;font-size:12px}}

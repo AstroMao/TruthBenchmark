@@ -1,0 +1,14 @@
+.firstStart{height:100%;display:grid;place-items:center;overflow:auto;background:radial-gradient(ellipse at top,#142727 0%,#0e1115 58%);padding:36px}
+.firstStart section{width:min(730px,90vw);border:1px solid #323b42;border-radius:20px;padding:36px 40px;background:#161b20;box-shadow:0 20px 70px #0004}
+.firstBrand,.firstActions{display:flex;align-items:center;gap:12px;font-weight:650}
+.firstStart h1{font-size:38px;margin:26px 0 4px;letter-spacing:-1.3px}
+.firstStart p{margin:6px 0 14px;color:#c1ccd4;font-size:15px}
+.firstParts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:28px 0 18px}
+.firstParts div{padding:17px 14px;background:#20262c;border-radius:10px;border:1px solid #323a43}
+.firstParts span{font-size:13px;color:#c1ccd4;display:block}
+.firstParts strong{font-size:24px;color:#4be4bc;display:inline-block;margin-top:9px;margin-right:8px}
+.firstLegal,.firstStart small{color:#98a7b4;font-size:12px;line-height:1.7}
+.firstState{margin:20px 0;font-size:13px;color:#b8c8d7}
+.firstState progress{width:100%;accent-color:#41dfba;height:6px}
+.firstActions{margin-bottom:12px}
+.firstStart .firstError{color:#ff919a;word-break:break-word;font-size:13px}

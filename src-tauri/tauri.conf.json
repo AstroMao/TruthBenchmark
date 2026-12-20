@@ -1,0 +1,59 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Truth Benchmark Public",
+  "version": "1.3.3",
+  "identifier": "io.bairedon.truthbench.public",
+  "build": {
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": "npm run dev"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Truth Benchmark",
+        "width": 1480,
+        "height": 920,
+        "minWidth": 1030,
+        "minHeight": 680,
+        "resizable": true,
+        "backgroundColor": "#101316"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' asset: data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost 'self'; script-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "publisher": "BaireDon",
+    "copyright": "© 2026 BaireDon",
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "../resources/": "resources/"
+    },
+    "windows": {
+      "allowDowngrades": false,
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "English",
+          "Korean"
+        ],
+        "displayLanguageSelector": true,
+        "compression": "lzma"
+      }
+    },
+    "licenseFile": "../LICENSE"
+  }
+}

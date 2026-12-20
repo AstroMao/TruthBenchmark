@@ -1,0 +1,12 @@
+{
+  "identifier": "main-local",
+  "description": "Close the main window after idle update handoff",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-destroy"
+  ]
+}

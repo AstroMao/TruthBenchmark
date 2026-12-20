@@ -1,0 +1,66 @@
+#projectProfiles [hidden], #setup [hidden] { display:none !important }
+#profileBindings { display:grid; gap:8px; max-height:38vh; overflow-y:auto }
+.profileBinding { display:grid; gap:5px; padding:11px 13px; border:1px solid var(--line); border-radius:11px; background:#1d2229; overflow-wrap:anywhere }
+.profileBinding strong { font-size:14px; line-height:1.45 }
+.profileBinding small { color:var(--sub); font-size:12px }
+.profileBinding .hint { color:var(--sub); font-size:12px }
+.profileBinding .bindRow { display:grid; grid-template-columns:minmax(0,1fr) auto auto auto; gap:6px; align-items:center; margin-top:4px }
+.profileBinding .bindRow select { width:100%; font-size:13px; text-overflow:ellipsis; height:31px }
+.profileBinding .assign { color:var(--primary) }
+.bindFeedback { display:grid; grid-template-columns:minmax(120px,32%) minmax(0,1fr); gap:10px; align-items:center }
+.bindFeedback input { font-size:12px; height:28px; padding:0 8px }
+.bindFeedback .hint.errorMsg { color:#ff939d }
+@media(max-width:630px){
+ .profileBinding .bindRow { grid-template-columns:repeat(3,minmax(0,1fr)) }
+ .profileBinding .bindRow select { grid-column:1/-1 }
+}
+#profileList { display:grid; gap:6px; max-height:225px; overflow:auto }
+#profileList:empty { display:none }
+#profileList button {
+ display:grid; grid-template-columns:20px minmax(0,1fr) minmax(0,1fr);
+ justify-content:stretch; text-align:left; height:auto; padding:10px 12px; gap:12px
+}
+#profileList small { display:block; margin-top:3px; color:var(--sub); font-size:12px; font-weight:400 }
+#profileList button > span:last-child { color:var(--sub); text-align:right; font-size:12px; font-weight:400 }
+#profileList [aria-pressed=true] { background:#19312d; border-color:#337d68; color:var(--primary) }
+#profileEdit #profileFind { align-self:flex-end }
+#profileStatus { max-width:75%; overflow-wrap:anywhere }
+#profileConfirm { padding-top:10px; border-top:1px solid var(--line); color:#ffb5ae; font-size:13px }
+#setup .profileBar { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:end }
+#setup .profileBar select { font-size:13px; width:100%; text-overflow:ellipsis }
+#setup .profileBar button { font-size:13px }
+#setup .inference { display:grid; gap:8px; min-width:0 }
+#setup .endpoint.skipped > .inference { display:none }
+#setup .inference strong { font-size:13px }
+#setup .inference small { color:var(--sub); font-size:12px; line-height:1.5; overflow-wrap:anywhere }
+#setup .inference .settingsError { color:#ff979e }
+#setup .inference fieldset { min-width:0; margin:0; padding:0; border:0 }
+#setup .inference fieldset:disabled :is(input,textarea,select) { opacity:1; color:#c8d2dc }
+#setup .copyInference { max-width:65%; text-overflow:ellipsis; height:28px; padding-block:0; font-size:12px }
+#setup .thinkFields, #setup .sampleFields { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:10px }
+#setup .sampleFields { grid-template-columns:repeat(3,minmax(0,1fr)); margin-bottom:12px }
+#setup .inference :is(input,select,textarea):not(.copyInference) { width:100%; min-width:0; font-size:13px }
+#setup .inference .sampling { margin-top:9px }
+#setup .inference .sampling summary { font-size:13px; line-height:1.6; cursor:pointer }
+#setup .inference .sampling summary span { margin-left:6px; color:var(--sub); font-size:12px; font-variant-numeric:tabular-nums }
+#setup .inference .sampling[open] summary { margin-bottom:10px }
+#setup .inference .extra { min-height:68px; resize:vertical; font-family:Consolas,monospace }
+#setup :is(.sampleSeed,.laneSeed)[readonly] { text-decoration:line-through; color:var(--sub) }
+#setup .reconnectHint { color:var(--sub); font-size:12px; line-height:1.6 }
+#setup .endpoint.skipped > .profileBar { display:none }
+#setup .endpoint.skipped > .execution { display:none }
+#setup .execution { padding:12px 0; border-block:1px solid var(--line) }
+#setup .execFields { display:flex; align-items:end; gap:10px; flex-wrap:wrap }
+#setup .presetLabel { flex:1 1 200px; min-width:0 }
+#setup .presetLabel select { width:100%; font-size:13px }
+#setup .parallelN { flex:0 1 110px }
+#setup .runRange { display:grid; grid-template-columns:repeat(2,minmax(75px,1fr)); gap:10px; flex:1 1 160px }
+#setup .benchLanes { display:grid; gap:10px; margin-top:12px }
+#setup .benchLane { display:grid; grid-template-columns:minmax(100px,1fr) repeat(2,minmax(64px,82px)) minmax(92px,130px) auto; align-items:end; gap:8px }
+#setup .execution input { width:100%; min-width:0; padding-inline:8px; font-variant-numeric:tabular-nums }
+@media(max-width:620px) {
+ #setup .benchLane { grid-template-columns:1fr 1fr 1.5fr auto }
+ #setup .benchLane label:first-child { grid-column:1/-1 }
+}
+#transport .retryLabel { color:#ffcd77; white-space:normal; text-align:left }
+#transport .retryLabel svg { flex-shrink:0 }

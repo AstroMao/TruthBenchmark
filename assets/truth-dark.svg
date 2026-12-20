@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1032 124" role="img" aria-label="Truth Benchmark">
+<title>Truth Benchmark</title>
+<g transform="translate(10 7) skewX(-6)">
+<g transform="translate(7 44)"><path d="M0 7L10 0H33L23 7Z" fill="#9be9ff"/><path d="M23 7L33 0V52L23 59Z" fill="#1f86c4"/><path d="M0 7H23V59H0Z" fill="#46bffd"/></g>
+<g transform="translate(41 25)"><path d="M0 7L10 0H33L23 7Z" fill="#91fad9"/><path d="M23 7L33 0V71L23 78Z" fill="#079980"/><path d="M0 7H23V78H0Z" fill="#31dcb2"/></g>
+<g transform="translate(75 6)"><path d="M0 7L10 0H33L23 7Z" fill="#d6f9a1"/><path d="M23 7L33 0V90L23 97Z" fill="#71a83f"/><path d="M0 7H23V97H0Z" fill="#b2e871"/></g>
+</g>
+<g transform="translate(144 31) skewX(-6)" fill-rule="evenodd">
+<path transform="translate(0 0)" fill="#f1f7fb" d="M0 0H55V14H36V66H19V14H0Z"/>
+<path transform="translate(60 0)" fill="#f1f7fb" d="M0 0H29Q55 0 55 22Q55 36 42 41L59 66H39L25 44H17V66H0ZM17 14V31H28Q38 31 38 22Q38 14 28 14Z"/>
+<path transform="translate(124 0)" fill="#f1f7fb" d="M0 0H17V39Q17 53 29 53Q41 53 41 39V0H58V39Q58 67 29 67Q0 67 0 39Z"/>
+<path transform="translate(187 0)" fill="#f1f7fb" d="M0 0H55V14H36V66H19V14H0Z"/>
+<path transform="translate(247 0)" fill="#f1f7fb" d="M0 0H17V25H41V0H58V66H41V40H17V66H0Z"/>
+
+<path transform="translate(329 0)" fill="#48dfb8" d="M0 0H26Q47 0 47 17Q47 26 38 31Q51 35 51 48Q51 66 28 66H0ZM11 9V27H25Q36 27 36 18Q36 9 25 9ZM11 36V57H27Q40 57 40 47Q40 36 27 36Z"/>
+<path transform="translate(388 0)" fill="#48dfb8" d="M0 0H45V10H11V27H41V37H11V56H46V66H0Z"/>
+<path transform="translate(442 0)" fill="#48dfb8" d="M0 0H11L43 47V0H54V66H43L11 19V66H0Z"/>
+<path transform="translate(504 0)" fill="#48dfb8" d="M55 13L46 19Q41 9 30 9Q11 9 11 33Q11 57 30 57Q41 57 46 47L55 53Q47 67 30 67Q0 67 0 33Q0 -1 30 -1Q47 -1 55 13Z"/>
+<path transform="translate(567 0)" fill="#48dfb8" d="M0 0H11V27H42V0H53V66H42V37H11V66H0Z"/>
+<path transform="translate(628 0)" fill="#48dfb8" d="M0 0H13L32 42L51 0H64V66H53V19L36 57H28L11 19V66H0Z"/>
+<path transform="translate(700 0)" fill="#48dfb8" d="M24 0H36L60 66H48L43 51H17L12 66H0ZM30 12L20 41H40Z"/>
+<path transform="translate(768 0)" fill="#48dfb8" d="M0 0H26Q50 0 50 21Q50 36 36 40L53 66H40L24 42H11V66H0ZM11 10V32H25Q39 32 39 21Q39 10 25 10Z"/>
+<path transform="translate(829 0)" fill="#48dfb8" d="M0 0H11V32L40 0H54L28 28L56 66H42L20 36L11 46V66H0Z"/>
+</g></svg>

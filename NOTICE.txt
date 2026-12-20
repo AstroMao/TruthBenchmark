@@ -1,0 +1,8 @@
+Truth Benchmark
+Copyright (c) 2026 BaireDon
+
+This notice identifies the author of the original application code and design.
+Third-party software, benchmark questions and datasets retain their respective
+copyrights and terms. See docs/distribution.md and the packaged
+resources/THIRD-PARTY-NOTICES.txt for attribution and source links.
+Truth Benchmark is distributed under the MIT License. See LICENSE.

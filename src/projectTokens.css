@@ -1,0 +1,29 @@
+#hubTokens{color:#71ebcc;background:#192d2c;border-color:#305750;height:42px}
+#hubTokens:hover{background:#24413e}
+#modal.projectTokenPicker{width:min(850px,95vw);overflow:hidden}
+#modal.projectTokenPicker[open]{display:flex;flex-direction:column}
+.pickInputs,.pickToolbar,.pickFoot{padding:16px 22px}
+.pickInputs{display:flex;align-items:flex-end;gap:14px;background:#181d23}
+.pickInputs input{width:90px}
+.pickInputs select{max-width:100%;text-overflow:ellipsis}
+.pickToolbar{padding-top:0;padding-bottom:9px}
+#pickGroups{min-height:0;overflow:auto;padding:0 22px 8px}
+#pickGroups section{background:#20252d;border:1px solid #323943;border-radius:12px;margin-bottom:10px;overflow:hidden}
+#pickGroups label{padding:12px 16px}
+#pickGroups strong{font-size:15px;color:white}
+#pickGroups label:hover{background:#2a333c}
+#pickGroups .pickRow{padding:10px 16px 10px 41px;border-top:1px solid #303741;font-size:14px}
+.pickRow:has(input:checked){background:#1b2b2c;color:#69e6c3}
+.pickRow b{min-width:94px;text-align:right;font-size:13px}
+.alsoIn{display:block;font-size:11px;color:#8ebbad}
+.pickFoot{border-top:1px solid var(--line);background:#1c2127}
+.pickFoot small{display:block;margin-top:3px}
+.pickFoot button{height:42px}
+#pickMessage{padding:12px 22px}
+.tokenScroll thead .projectSource,.colHeading .projectSource{display:block;color:#a9b8c7;font-size:12px;margin-bottom:4px;max-width:240px;overflow-wrap:anywhere}
+.tokenScroll thead .projectSource{font-weight:500}
+#modal .tokenTools #pickAgain{height:34px;padding:0 10px}
+.tokenScroll th:first-child strong{font-size:18px}
+.inferSummary{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:12px;padding:12px 0}
+.inferSummary b{display:block;font-size:14px;color:#e8f5fa;overflow-wrap:anywhere}
+.inferSummary small:nth-child(-n+2) b{color:#64e3be}

@@ -1,0 +1,10 @@
+@echo off
+setlocal DisableDelayedExpansion
+set "TB_INSTALL=%~f0"
+set "TB_FOLDER=%~1"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -Command "$ErrorActionPreference='Stop';$s=[IO.File]::ReadAllText($env:TB_INSTALL); & ([scriptblock]::Create($s.Substring($s.LastIndexOf('#--INSTALL--')))) -Destination $env:TB_FOLDER"
+set "TB_RESULT=%ERRORLEVEL%"
+if not defined TB_FOLDER pause
+exit /b %TB_RESULT%
+#--INSTALL--
+@INSTALLER@

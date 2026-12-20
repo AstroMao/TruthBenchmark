@@ -1,0 +1,108 @@
+# Truth Benchmark Public / Windows x64. The publisher public key is pinned in this script.
+[CmdletBinding(DefaultParameterSetName='Install')]
+param(
+    [Parameter(Position=0,ParameterSetName='Install')][string]$Destination,
+    [Parameter(Mandatory,ParameterSetName='Verify')][string]$VerifyRelease
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference='Stop'
+if (-not [Environment]::Is64BitOperatingSystem) { throw 'Windows x64 required.' }
+$repo='@REPO@'
+$base='https://github.com/'+$repo+'/releases'
+function Read-Release([byte[]]$Raw) {
+    if ($Raw.Length -gt 16384) { throw 'Invalid release manifest length.' }
+    $envp=ConvertFrom-Json -InputObject ([Text.Encoding]::UTF8.GetString($Raw))
+    $data=[Convert]::FromBase64String($envp.payload)
+    $sig=[Convert]::FromBase64String($envp.signature)
+    $rsa=[Security.Cryptography.RSACng]::new()
+    try {
+        $p=[Security.Cryptography.RSAParameters]::new()
+        $p.Modulus=[Convert]::FromBase64String('@MODULUS@')
+        $p.Exponent=[Convert]::FromBase64String('@EXPONENT@')
+        $rsa.ImportParameters($p)
+        if (-not $rsa.VerifyData($data,$sig,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)) {throw 'Publisher signature did not verify.'}
+    } finally {$rsa.Dispose()}
+    $release=ConvertFrom-Json -InputObject ([Text.Encoding]::UTF8.GetString($data))
+    if ($release.format -ne 1 -or $release.repository -cne $repo -or $release.platform -cne 'windows-x64' -or
+        $release.version -cnotmatch '\A(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z') {throw 'Unexpected release target.'}
+    return $release
+}
+function Assert-ReleaseFile([IO.Stream]$Stream,$Spec) {
+    if ($Spec.sha256 -notmatch '\A[0-9a-fA-F]{64}\z' -or $Spec.bytes -le 0 -or $Stream.Length -ne $Spec.bytes) {throw 'Unexpected asset length or checksum.'}
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try {
+        if ([BitConverter]::ToString($sha.ComputeHash($Stream)).Replace('-','') -ne $Spec.sha256) {throw 'SHA-256 verification failed.'}
+    } finally {$sha.Dispose()}
+}
+if ($PSCmdlet.ParameterSetName -eq 'Verify') {
+    $folder=[IO.Path]::GetFullPath($VerifyRelease)
+    $release=Read-Release ([IO.File]::ReadAllBytes([IO.Path]::Combine($folder,'latest.json')))
+    foreach($type in 'setup','portable'){
+        $part=if ($type -eq 'setup') {'setup.exe'} else {'portable.zip'}
+        $name='Truth-Benchmark-'+$release.version+'-windows-x64-'+$part
+        $stream=[IO.File]::OpenRead([IO.Path]::Combine($folder,$name))
+        try {Assert-ReleaseFile $stream $release.$type} finally {$stream.Dispose()}
+    }
+    Write-Host "Verified publisher signature, setup and portable package for $repo $($release.version)."
+    return
+}
+if (-not $Destination) {
+    $default=[IO.Path]::Combine($env:LOCALAPPDATA,'Programs','Truth Benchmark Public')
+    $Destination=(Read-Host "Install folder (Enter = $default)").Trim().Trim('"')
+    if (-not $Destination) {$Destination=$default}
+}
+if ($Destination -notmatch '^[a-zA-Z]:[\\/]' -or $Destination.Substring(2) -match '[:*?"<>|\x00-\x1f]') {throw 'Choose a local drive and an absolute folder path.'}
+$dest=[IO.Path]::GetFullPath($Destination).TrimEnd('\')
+if ($dest.Length -le 3 -or $dest.EndsWith('.') -or $dest.EndsWith(' ')) {throw 'Choose a new app folder.'}
+foreach ($root in @($env:APPDATA,$env:LOCALAPPDATA)) {
+    if ($dest.StartsWith("$root\io.bairedon.truthbench",[StringComparison]::OrdinalIgnoreCase)) {throw 'Reserved data folder.'}
+}
+function Assert-Destination {
+    if ([IO.File]::Exists($dest) -or ([IO.Directory]::Exists($dest) -and [IO.Directory]::GetFileSystemEntries($dest).Length)) {throw "Use a new or empty folder. For an existing installation use the in-app updater. $dest"}
+    $parent=$dest
+    while($parent){
+        if ([IO.Directory]::Exists($parent) -and ([IO.File]::GetAttributes($parent) -band [IO.FileAttributes]::ReparsePoint)) {throw "Choose a non-redirected folder. $parent"}
+        $parent=[IO.Path]::GetDirectoryName($parent)
+    }
+}
+Assert-Destination
+[Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+$http=[Net.WebClient]::new()
+$http.Headers['User-Agent']='TruthBenchmark-Installer'
+$temp=[IO.Path]::Combine([IO.Path]::GetTempPath(),'TruthInstall-'+[Guid]::NewGuid().ToString('N'))
+$setup=[IO.Path]::Combine($temp,'setup.exe')
+try {
+    Write-Host "Checking $repo latest release..."
+    $release=Read-Release ($http.DownloadData("$base/latest/download/latest.json"))
+    $version=$release.version
+    $name="Truth-Benchmark-$version-windows-x64-setup.exe"
+    [void][IO.Directory]::CreateDirectory($temp)
+    Write-Host "Downloading $name..."
+    $http.DownloadFile("$base/download/v$version/$name",$setup)
+    $stream=[IO.File]::Open($setup,'Open','Read','Read')
+    try {
+        Assert-ReleaseFile $stream $release.setup
+        Assert-Destination
+        [void][IO.Directory]::CreateDirectory($dest)
+        Write-Host "Installing $version in $dest..."
+        $info=[Diagnostics.ProcessStartInfo]::new()
+        $info.FileName=$setup
+        $info.WorkingDirectory=$temp
+        $info.UseShellExecute=$false
+        $info.Arguments='/S /D='+$dest
+        $info.CreateNoWindow=$true
+        $info.WindowStyle=[Diagnostics.ProcessWindowStyle]::Hidden
+        $proc=[Diagnostics.Process]::Start($info)
+        try {
+            $proc.WaitForExit()
+            if ($proc.ExitCode -ne 0) {throw "Setup failed ($($proc.ExitCode))."}
+        } finally {$proc.Dispose()}
+    } finally {$stream.Dispose()}
+    $exe=[IO.Path]::Combine($dest,'truth-benchmark.exe')
+    if (-not [IO.File]::Exists($exe) -or -not [IO.File]::Exists([IO.Path]::Combine($dest,'resources','bootstrap','bootstrap.py'))) {throw 'Setup did not complete at the requested destination.'}
+    Write-Host "Installed: $exe"
+} finally {
+    $http.Dispose()
+    if ([IO.File]::Exists($setup)) {[IO.File]::Delete($setup)}
+    if ([IO.Directory]::Exists($temp)) {[IO.Directory]::Delete($temp,$false)}
+}

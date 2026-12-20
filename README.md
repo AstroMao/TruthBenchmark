@@ -25,7 +25,7 @@
 </p>
 
 <p align="center">
-  <a href="assets/answer-replay.gif"><img src="assets/answer-replay.gif" width="100%" alt="Mistral 5 Nano writes a Python answer for question 51 and passes all 43 tests"></a>
+  <a href="assets/answer-replay.gif"><img src="assets/answer-replay.gif" width="100%" alt="Two Mistral 5 Nano packs solve question 51 in parallel. The answer panel follows each Python solution. Both pass all 43 tests."></a>
 </p>
 
 **One GPU is enough.** Run one model, switch models on your server and open both records together. If you have several servers, you can run them in parallel and watch each model progress independently.

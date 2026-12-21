@@ -14,6 +14,7 @@
   <a href="README.md">English</a> &nbsp;·&nbsp;
   <a href="https://github.com/yunjingyu/TruthBenchmark/releases/latest"><strong>Windows 다운로드</strong></a> &nbsp;·&nbsp;
   <a href="#설치">한 줄 설치</a> &nbsp;·&nbsp;
+  <a href="#월드-벤치마크-랭킹">랭킹</a> &nbsp;·&nbsp;
   <a href="assets/comparison.png">비교 보드</a> &nbsp;·&nbsp;
   <a href="docs/video.md">영상 저장</a> &nbsp;·&nbsp;
   <a href="CONTRIBUTING.md">기여</a> &nbsp;·&nbsp;
@@ -29,6 +30,14 @@
 </p>
 
 **GPU 한 장으로도 비교할 수 있어요.** 모델을 하나씩 실행한 뒤 저장된 기록을 함께 열면 됩니다. 서버가 여러 대라면 동시에 실행할 수 있습니다.
+
+## [월드 벤치마크 랭킹](https://yunjingyu.github.io/TruthBenchmark-Results/)
+
+모델명이나 양자화 형식으로 기록을 찾고 정답률, 속도, 토큰 사용량, 용량 순으로 비교할 수 있습니다. 아래는 Mistral 5 Nano 두 팩의 200문항 기록을 재생한 뒤 디코드 속도순으로 전환하는 모습입니다.
+
+<p align="center">
+  <a href="https://yunjingyu.github.io/TruthBenchmark-Results/"><img src="assets/world-benchmark-rankings-4f899667.gif" width="100%" alt="Mistral 5 Nano 4.88 bpw와 4.38 bpw의 200문항 정답률과 디코드 순위 변화"></a>
+</p>
 
 ## 설치
 

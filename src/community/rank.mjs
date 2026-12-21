@@ -2,7 +2,8 @@ import {unpack,validate,aggregate,stable} from './check.mjs'
 const esc=s=>String(s??'—').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const fmt=(n,d=1)=>Number.isFinite(n)?n.toLocaleString('en-US',{maximumFractionDigits:d}):'—'
 const col={accuracy:'Accuracy %',decode:'Decode tok/s',prefill:'Prefill tok/s',tokens:'Tokens',perCorrect:'Tokens / correct',tts:'TTS s',ttft:'TTFT ms',duration:'Run min',size:'Size GB'}
-const value=(r,k)=>k==='size'?r.header.profile.file?.bytes/1e9:k==='duration'?r.duration/60000:r[k]
+const value=(r,k)=>k==='size'?(r.header.profile.file?.bytes??r.header.profile.sizeBytes)/1e9:k==='duration'&&r.duration!=null?r.duration/60000:r[k]
+const model=p=>[p.name,p.quant,p.bpw?'('+p.bpw.toFixed(2)+' bpw)':''].filter(Boolean).join(' ')
 const mode=h=>h.mode.kind+' '+h.mode.need+'/'+h.mode.count
 const options=(arr)=>arr.map(x=>'<option>'+esc(x)+'</option>').join('')
 const color=['#37e0b2','#62ccff','#b6e775','#ffb15d','#d9afff']
@@ -17,7 +18,7 @@ export async function rankings(host,read,actions={}){
  const unique=f=>options([...new Set(records.map(f).filter(Boolean))].sort())
  host.innerHTML='<div class="rkTitle"><span>COMMUNITY &nbsp; / &nbsp; TRUTH 200</span><small>'+esc(new Date(updated).toLocaleString())+'</small></div>'+
  '<div class="rkStats">'+[[groups.length,'Configurations'],[records.length,'Runs'],[new Set(records.map(x=>x.uid)).size,'Contributors'],[records.filter(x=>x.flags.length).length,'Under review']].map(([n,k])=>'<div><strong>'+n+'</strong>'+k+'</div>').join('')+'</div>'+
- '<div class="rkTools"><input placeholder="Model or hash" type="search"><select id="filterMode"><option value="">All modes</option>'+unique(r=>mode(r.header))+'</select><select id="filterGPU"><option value="">All GPUs</option>'+unique(r=>r.header.profile.hardware?.gpu)+'</select><select id="filterEngine"><option value="">All engines</option>'+unique(r=>r.header.profile.engine)+'</select><select id="filterLevel"><option value="">Ranked</option>'+options(['Community','Checked','Cross-reported','Under review'])+'</select><select id="sortBy">'+Object.entries(col).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('')+'</select><button id="watch" disabled>Compare</button></div><div id="rkList"></div><div id="rkPanel"></div>'
+ '<div class="rkTools"><input placeholder="Model or hash" type="search"><select id="filterMode"><option value="">All modes</option>'+unique(r=>mode(r.header))+'</select><select id="filterGPU"><option value="">All GPUs</option>'+unique(r=>r.header.profile.hardware?.gpu)+'</select><select id="filterEngine"><option value="">All engines</option>'+unique(r=>r.header.profile.engine)+'</select><select id="filterLevel"><option value="">Ranked</option>'+options(['Community','Checked','Cross-reported','Legacy','Under review'])+'</select><select id="sortBy">'+Object.entries(col).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('')+'</select><button id="watch" disabled>Compare</button></div><div id="rkList"></div><div id="rkPanel"></div>'
  const chosen=new Map(),panel=el('#rkPanel')
  const show=()=>{
  const q=el('input').value.toLowerCase(),k=el('#sortBy').value,l=el('#filterLevel').value
@@ -27,16 +28,16 @@ export async function rankings(host,read,actions={}){
   return (!l||r.level===l)&&[p.family,p.name,p.quant,p.file?.sha].join(' ').toLowerCase().includes(q)&&match('#filterMode',mode(r.header))&&match('#filterGPU',p.hardware?.gpu)&&match('#filterEngine',p.engine)
  }).sort((a,b)=>!Number.isFinite(value(a,k))?1:!Number.isFinite(value(b,k))?-1:(value(a,k)-value(b,k))*(['accuracy','decode','prefill'].includes(k)?-1:1))
  const cols=[...new Set([k,'accuracy','decode','tts','perCorrect'])]
- el('#rkList').innerHTML=list.length?'<table><thead><tr><th></th><th>Model · engine</th>'+cols.map(c=>'<th>'+col[c]+'</th>').join('')+'<th>Runs</th></tr></thead><tbody>'+list.map((r,i)=>{
+ el('#rkList').innerHTML=list.length?'<table><thead><tr><th></th><th>Model · weights</th>'+cols.map(c=>'<th>'+col[c]+'</th>').join('')+'<th>Runs</th></tr></thead><tbody>'+list.map((r,i)=>{
  const p=r.header.profile
- return '<tr><td><input type="checkbox" aria-label="Select run" '+(chosen.has(r.issue)?'checked':'')+'></td><td><button>'+esc(p.name)+'</button><small>'+esc([p.quant,p.engine,p.hardware?.gpu,mode(r.header),r.level].filter(Boolean).join(' · '))+'</small></td>'+cols.map(c=>'<td>'+fmt(value(r,c))+'</td>').join('')+'<td>'+r.runs+'</td></tr>'
+ return '<tr><td><input type="checkbox" aria-label="Select run" '+(chosen.has(r.issue)?'checked':'')+'></td><td><button>'+esc(model(p))+'</button><small>'+esc([p.block==='MoE'?'MoE experts':p.block==='Dense'?'Dense FFN':'',p.engine,p.hardware?.gpu,mode(r.header),r.header.legacy?'Legacy · v'+r.header.app:r.level].filter(Boolean).join(' · '))+'</small></td>'+cols.map(c=>'<td>'+fmt(value(r,c))+'</td>').join('')+'<td>'+r.runs+'</td></tr>'
  }).join('')+'</tbody></table>':'<div class="rkEmpty"><b>'+(records.length?'No matching runs':'No public runs yet')+'</b><p>Completed Truth 200 runs appear here after validation.</p></div>'
  host.querySelectorAll('tbody tr').forEach((tr,i)=>{
  const r=list[i]
  tr.querySelector('input').onchange=e=>{if(e.target.checked)chosen.set(r.issue,r);else chosen.delete(r.issue);el('#watch').disabled=!chosen.size}
  tr.querySelector('button').onclick=()=>{
  const runs=records.filter(x=>x.key===r.key)
- panel.innerHTML='<h3>'+esc(r.header.profile.name)+'</h3><p>'+r.users+' contributor(s) · '+esc(col[k])+' · median '+fmt(value(r,k))+' · mean '+fmt(k==='size'?value(r,k):k==='duration'?r.durationMean/60000:r[k+'Mean'])+'</p><div class="rkTools">'+runs.map(x=>'<button>#'+x.issue+' · '+esc(x.user)+' · '+x.accuracy+'% '+esc(x.flags.join(', '))+'</button>').join('')+'</div><div id="rkDetail"></div>'
+ panel.innerHTML='<h3>'+esc(model(r.header.profile))+'</h3><p>Size '+(Number.isFinite(value(r,'size'))?fmt(value(r,'size'),2)+' GB':'—')+' · SHA-256 <code style="overflow-wrap:anywhere">'+esc(r.header.profile.file?.sha)+'</code></p><p>'+r.users+' contributor(s) · '+esc(col[k])+' · median '+fmt(value(r,k))+' · mean '+fmt(k==='size'?value(r,k):k==='duration'&&r.durationMean!=null?r.durationMean/60000:r[k+'Mean'])+'</p><div class="rkTools">'+runs.map(x=>'<button>#'+x.issue+' · '+esc(x.user)+' · '+x.accuracy+'% '+esc(x.flags.join(', '))+'</button>').join('')+'</div><div id="rkDetail"></div>'
  panel.querySelectorAll('.rkTools button').forEach((btn,j)=>btn.onclick=()=>play(el('#rkDetail'),[runs[j]]))
  play(el('#rkDetail'),[r])
  }
@@ -71,9 +72,9 @@ export async function rankings(host,read,actions={}){
  return {cum,a}
  })
  const max=Math.max(1,...data.map(d=>d.rows.reduce((n,x)=>n+(x.tokens||0),0)/d.header.mode.count))
- get('#rkBars').innerHTML=arr.map(({cum,a},n)=>'<div style="--t:'+color[n%5]+'"><strong>'+esc(rs[n].header.profile.name)+'</strong> &nbsp; '+fmt(cum,0)+' tokens · '+(a?esc(a.status)+' · +'+fmt(a.tokens)+' · '+fmt(a.elapsed_ms/1000)+'s':'—')+'<div class="rkTrack"><div style="width:'+((cum||0)/max*100)+'%"></div></div></div>').join('')
+ get('#rkBars').innerHTML=arr.map(({cum,a},n)=>'<div style="--t:'+color[n%5]+'"><strong>'+esc(model(rs[n].header.profile))+'</strong> &nbsp; '+fmt(cum,0)+' tokens · '+(a?esc(a.status)+' · +'+fmt(a.tokens)+' · '+fmt(a.elapsed_ms/1000)+'s':'—')+'<div class="rkTrack"><div style="width:'+((cum||0)/max*100)+'%"></div></div></div>').join('')
  if(frac!==1)return
- get('#rkInspect').innerHTML=arr.map(({a},n)=>'<article><b>'+esc(rs[n].header.profile.name)+' · #'+rs[n].issue+'</b> &nbsp; '+rs[n].correct+'/200 · '+rs[n].areas.join(' / ')+'<p>'+esc(rs[n].flags.join(' · '))+'</p>'+(a?'<div class="rkTools"><input type="range" min="0" max="'+Math.ceil(a.elapsed_ms)+'" value="'+Math.ceil(a.elapsed_ms)+'" '+(!a.points?'disabled':'')+'><small></small></div><pre class="rkText"></pre><details><summary>Metrics &amp; settings</summary><pre>'+esc(JSON.stringify({...rs[n].header,question:{...a,points:undefined,answer:undefined}},null,2))+'</pre></details>':'')+(actions.reproduce?'<button class="copyConfig">Use settings</button>':'<button class="copyConfig">Download settings</button>')+(actions.regrade&&a?.answer&&a.status!=='limit'?'<button class="regrade">Regrade locally</button>':'')+'</article>').join('')
+ get('#rkInspect').innerHTML=arr.map(({a},n)=>'<article><b>'+esc(model(rs[n].header.profile))+' · #'+rs[n].issue+'</b> &nbsp; '+rs[n].correct+'/200 · '+rs[n].areas.join(' / ')+'<p>'+esc(rs[n].flags.join(' · '))+'</p>'+(a?'<div class="rkTools"><input type="range" min="0" max="'+Math.ceil(a.elapsed_ms)+'" value="'+Math.ceil(a.elapsed_ms)+'" '+(!a.points?'disabled':'')+'><small></small></div><pre class="rkText"></pre><details><summary>Metrics &amp; settings</summary><pre>'+esc(JSON.stringify({...rs[n].header,question:{...a,points:undefined,answer:undefined}},null,2))+'</pre></details>':'')+(actions.reproduce?'<button class="copyConfig">Use settings</button>':'<button class="copyConfig">Download settings</button>')+(actions.regrade&&a?.answer&&a.status!=='limit'?'<button class="regrade">Regrade locally</button>':'')+'</article>').join('')
  get('#rkInspect').querySelectorAll('article').forEach((art,n)=>{
  const {a}=arr[n],r=rs[n]
  art.querySelector('.copyConfig').onclick=()=>{

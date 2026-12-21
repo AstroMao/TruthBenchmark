@@ -604,7 +604,7 @@ export function setup(session:Session,resume:boolean,focus?:Line){
  if(resume)pending.forEach(add);else add()
  if(recipe){
   const banner=document.createElement('div');banner.className='flow'
-  banner.textContent='#'+pendingRecipe.issue+' · '+recipe.profile.name+' · '+recipe.profile.engine+' · '+t('추론 설정 적용','Sampling settings applied')
+  banner.textContent='#'+pendingRecipe.issue+' · '+recipe.profile.name+' · '+(recipe.profile.engine||'Legacy')+' · '+t('추론 설정 적용','Sampling settings applied')
   const reset=document.createElement('button');reset.type='button';reset.textContent=t('초기화','Reset')
   reset.onclick=()=>{consumeRecipe();setup(session,false)}
   banner.append(reset);form.prepend(banner)

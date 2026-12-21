@@ -3,7 +3,7 @@ import {baseURL} from './profiles'
 import {version} from '../package.json'
 import type {Run,Pack,Line,Mode,Attempt,Detail} from './domain'
 import {$,t,dialog,esc,toast,modal} from './ui'
-import {cleanSettings,PACK,sample,compress,digest} from './community/format.mjs'
+import {cleanSettings,PACK,sample,compress,digest,legacyReport,modelProfile} from './community/format.mjs'
 import {validate,stable} from './community/check.mjs'
 import {rankings} from './community/rank.mjs'
 import './community/rank.css'
@@ -41,13 +41,13 @@ export async function beginCommunity(pack:Pack,line:Line,url:string,resume:boole
  for(const f of [profile.public.file,profile.public.binary])if(f&&!(await invoke('community_unchanged',{sha:f.sha})))throw Error(t('파일 변경 · 설정에서 파일을 다시 선택하세요.','File changed. Select it again in Settings.'))
  if(resume){
  const prev=read(key)
- if(prev&&!prev.finished&&(prev.server!==server||stable(prev.header.mode)!==stable(mode)||stable(prev.header.profile)!==stable(profile.public)))localStorage.removeItem(key)
+ if(prev&&!prev.finished&&(prev.server!==server||stable(prev.header.mode)!==stable(mode)||stable(prev.header.profile)!==stable(visibleProfile(profile.public))))localStorage.removeItem(key)
  return
  }
  if(r.settings.start!==0||r.settings.end!==199)return
  const settings=cleanSettings(r.settings)
  if(settings.execution==='independent')Object.assign(settings,{lanes})
- const header={schema:1,app:version,grader:'truth200/'+version,nonce:crypto.randomUUID(),pack:PACK,mode,profile:profile.public,settings,answers:c.answers,parent:pendingRecipe&&stable(pendingRecipe.header.settings)===stable(settings)&&stable(pendingRecipe.header.mode)===stable(mode)?pendingRecipe.issue:null}
+ const header={schema:1,app:version,grader:'truth200/'+version,nonce:crypto.randomUUID(),pack:PACK,mode,profile:visibleProfile(profile.public),settings,answers:c.answers,parent:pendingRecipe&&stable(pendingRecipe.header.settings)===stable(settings)&&stable(pendingRecipe.header.mode)===stable(mode)?pendingRecipe.issue:null}
  if(!prefs().enabled)return
  localStorage.setItem(key,JSON.stringify({user:c.user,header,server,created:Date.now(),msg:''}))
  if(!navigator.onLine){const j=read(key);localStorage.setItem(key,JSON.stringify({...j,offline:true}));return}
@@ -128,10 +128,102 @@ export function communityRanks(){
  })
 }
 const field=(k:string,name:string,v:any='')=>'<label>'+esc(name)+'<input id="cs-'+k+'" maxlength="160" value="'+esc(v)+'"></label>'
+const blockSelect=(id:string)=>'<label>'+t('주 가중치','Main weights')+'<select id="cs-'+id+'"><option value="">—</option><option value="MoE">MoE experts</option><option value="Dense">Dense FFN</option></select></label>'
+function legacyForm(){
+ return '<details id="cs-legacy"><summary>'+t('기존 기록 등록 · Legacy','Publish a previous run · Legacy')+'</summary><section class="stack">'+
+ '<small>'+t('선택한 기록 한 건의 설정과 문항별 측정값, 답변 해시를 GitHub에 공개합니다. 답변과 추론 원문은 제외합니다.','Publish one run’s settings, per-question metrics and answer hashes on GitHub. No answer or reasoning text.')+'</small>'+
+ '<select id="cs-oldrun"></select><div class="pair cmGrid">'+field('oldversion',t('당시 앱 버전','Original app version'))+field('oldname',t('공개 모델명','Public model name'))+blockSelect('oldblock')+field('oldquant',t('주 양자화 형식','Primary format'))+field('oldbpw','bpw')+field('oldbytes',t('파일 크기 (bytes)','Size (bytes)'))+field('oldsha','SHA-256')+'</div>'+
+ '<div class="flow"><button id="cs-oldfile">'+t('모델 파일로 확인','Read model file')+'</button><button id="cs-oldpreview">'+t('공개 내용 확인','Review submission')+'</button></div><pre id="cs-oldout" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto"></pre>'+
+ '<button class="primary" id="cs-oldpost" hidden>'+t('이 기록만 공개','Publish only this run')+'</button></section></details>'
+}
+function bindLegacy(){
+ const el=(key:string)=>$<HTMLInputElement>('#cs-old'+key)
+ const box=$<HTMLDetailsElement>('#cs-legacy'),out=el('out'),post=el('post')
+ let prepared:any,parts=1,busy=false,seq=0
+ const reset=()=>{seq++;prepared=null;post.hidden=true;out.textContent=''}
+ box.oninput=e=>{if(e.target===el('sha')||e.target===el('bytes'))parts=1;reset()}
+ let runs:Run[]=[]
+ box.ontoggle=async()=>{
+  if(!box.open||runs.length)return
+  try{
+   runs=(await invoke<Run[]>('list_runs')).filter(r=>r.pack===PACK&&!r.archive&&r.settings)
+   el('run').innerHTML='<option value="">'+t('실행 기록 선택','Choose a saved run')+'</option>'+runs.map((r,i)=>'<option value="'+i+'">'+esc(r.label)+' · '+esc(new Date(r.created).toLocaleString())+'</option>').join('')
+  }catch(e){out.textContent=String(e)}
+ }
+ el('file').onclick=async()=>{
+  if(busy)return
+  reset();busy=true;out.textContent='SHA-256 …'
+  try{
+   const f=await invoke<any>('community_file',{engine:false})
+   if(f){el('sha').value=f.sha;el('bytes').value=String(f.bytes);parts=f.parts}
+   out.textContent=''
+  }catch(e){out.textContent=String(e)}finally{busy=false}
+ }
+ el('preview').onclick=async()=>{
+  if(busy)return
+  reset();busy=true
+  const ticket=seq
+  try{
+   const r=runs[Number(el('run').value)]
+   if(!r||!el('run').value)throw Error('Select a saved run')
+   if(read(receipt+r.id))throw Error('Already submitted')
+   const app=el('version').value.trim().replace(/^v/,'')
+   const name=el('name').value.trim(),quant=el('quant').value.trim(),block=el('block').value
+   if(!name||!clean(name)||!/^\d+\.\d+\.\d+$/.test(app))throw Error('Public name · version x.y.z')
+   const sha=el('sha').value.toLowerCase().trim(),bytes=Number(el('bytes').value)
+   const profile:any={name,block,quant}
+   if(el('bpw').value)profile.bpw=Number(el('bpw').value)
+   if(sha)profile.file={sha,bytes,parts}
+   else if(el('bytes').value)profile.sizeBytes=bytes
+   const attempts=await invoke<Attempt[]>('load_attempts',{id:r.id})
+   if(attempts.length!==200*r.mode.count||attempts.some(a=>!['pass','fail','limit'].includes(a.status)))throw Error(t('200문항을 모두 완료한 기록을 선택하세요.','Select a complete Truth 200 run.'))
+   const rows=[]
+   for(const a of attempts.sort((a,b)=>a.idx-b.idx||a.rep-b.rep)){
+    if(ticket!==seq||!box.isConnected)return
+    out.textContent=(rows.length+1)+' / '+attempts.length
+    const d=await invoke<Detail>('load_detail',{id:r.id,idx:a.idx,rep:a.rep})
+    rows.push(await sample(a,d,false))
+   }
+   const report=legacyReport(r,app,profile,rows)
+   const stats=await validate(report),encoded=await compress(report),user=await gh('account')
+   if(ticket!==seq||!box.isConnected)return
+   out.textContent='@'+user+' · Legacy · v'+app+' · '+stats.correct+'/200 · '+(stats.tokens??'—')+' tokens\n'+JSON.stringify({profile:report.header.profile,mode:r.mode,settings:report.header.settings,metrics:[...new Set(rows.flatMap(Object.keys))],flags:stats.flags},null,2)
+   prepared={user,encoded,id:r.id,header:report.header}
+   post.hidden=false
+  }catch(e){out.textContent=String(e)}finally{busy=false}
+ }
+ post.onclick=async()=>{
+  const j=prepared
+  if(!j||busy)return
+  busy=true;box.inert=true;post.disabled=true
+  try{
+   if(await gh('account')!==j.user||read(receipt+j.id))throw Error('Check account and submissions')
+   await update(true)
+   if(!j.gist){
+    const g=await gh('begin',{data:JSON.stringify(j.header)})
+    if(g.user!==j.user)throw Error('GitHub account changed')
+    j.gist=g.gist
+   }
+   const {data,sha,size}=j.encoded
+   const issue=await gh('finish',{gist:j.gist,data,sha})
+   localStorage.setItem(receipt+j.id,JSON.stringify({issue,size,name:j.header.profile.name}))
+   reset();out.textContent='GitHub · TruthBenchmark-Results #'+issue
+  }catch(e){out.textContent=String(e)}finally{
+   busy=false;box.inert=false;post.disabled=false
+   await update(prefs().enabled)
+  }
+ }
+}
+
+function visibleProfile(p:Record<string,any>){
+ const out:any=modelProfile(p)
+ for(const key of ['engine','version','commit','cuda','kv','draft','context','binary','hardware'])if(p[key]!=null)out[key]=p[key]
+ return out
+}
 export function communitySettings(records:Run[]){
  const p=prefs()
  const models=[...new Set(records.map(r=>r.model))]
- const fields={name:t('공개 모델명','Public model name'),family:t('원본 모델','Model family'),quant:t('양자화 형식','Quantization'),params:t('파라미터 수 · 개','Parameter count'),engine:t('엔진','Engine'),version:t('엔진 버전','Engine version'),commit:'Commit',cuda:'CUDA',kv:'KV',draft:'MTP / DFlash',experts:'Experts',context:'Context',options:t('공개 최적화 옵션','Public optimizations')}
+ const fields={name:t('공개 모델명','Public model name'),quant:t('주 양자화 형식','Main weight format'),bpw:'bpw',params:t('파라미터 수 · 개','Parameter count'),engine:t('엔진','Engine'),version:t('엔진 버전','Engine version'),commit:'Commit',cuda:'CUDA',kv:'KV',draft:'MTP / DFlash',context:'Context'}
  const receiptRows=keys(receipt).map(k=>read(k)).map(x=>'#'+Number(x.issue)+' · '+esc(x.name)+' · '+Math.ceil(x.size/1024)+' KiB')
  dialog(t('설정','Settings'),'<section class="stack padded cm"><div class="flow"><strong>Community Rankings</strong><label class="check"><input id="cs-enabled" type="checkbox" '+(p.enabled?'checked':'')+'>'+t('결과 자동 등록','Submit automatically')+'</label></div>'+
  '<small>'+t('아래에 등록한 서버·모델에서 새로 시작한 Truth 200 전체 실행만 공유합니다. GitHub 계정, 공개 설정, 문항별 측정값이 공개 Gist와 Issues에 게시됩니다. 끄면 대기 중인 등록도 취소됩니다.','Only new full Truth 200 runs on listed servers and models are eligible. Your GitHub identity, public settings and metrics appear on public Gists and Issues. Turning off cancels pending submissions.')+'</small>'+
@@ -139,12 +231,13 @@ export function communitySettings(records:Run[]){
  '<label class="check"><input type="checkbox" id="cs-answer" '+(p.answers?'checked':'')+'>'+t('최종 답변과 재생 시점도 공개 · 추론 및 GPQA 답변 제외','Also publish answers and replay points · excludes reasoning and GPQA answers')+'</label>'+
  '<select id="cs-profile"><option value="-1">'+t('새 공개 프로필','New public profile')+'</option>'+p.profiles.map((x,i)=>'<option value="'+i+'">'+esc(x.public.name+' · '+x.public.engine)+'</option>').join('')+'</select>'+
  '<div class="pair">'+field('url',t('서버 주소 · 로컬 매칭용','Base URL · private match'))+field('model',t('모델 ID · 로컬 매칭용','Model ID · private match'))+'</div><datalist id="cs-models">'+models.map(m=>'<option value="'+esc(m)+'"></option>').join('')+'</datalist>'+
- '<div class="pair cmGrid">'+Object.entries(fields).map(([k,n])=>field(k,n)).join('')+'</div>'+
+ '<div class="pair cmGrid">'+Object.entries(fields).map(([k,n])=>field(k,n)).join('')+blockSelect('block')+'</div>'+
  '<div class="stack">'+['file','binary','hardware'].map((k,i)=>'<div class="flow"><button id="cs-'+k+'">'+[t('모델 파일 · 분할 선택','Model files / shards'),t('엔진 파일','Engine binary'),t('이 PC 사양 선택','Select local hardware')][i]+'</button><span id="cs-'+k+'-out"></span></div>').join('')+'</div>'+
  '<div class="flow"><button id="cs-clear">'+t('선택 정보 초기화','Clear attachments')+'</button><button id="cs-profile-save">'+t('프로필 등록·갱신','Add / update profile')+'</button></div><pre id="cs-preview"></pre></div>'+
  '<div id="cs-msg" role="status"></div><div class="flow"><button id="cs-retry">'+t('재전송','Retry')+'</button><button class="primary" id="cs-save">'+t('설정 저장','Save settings')+'</button></div>'+
- '<details><summary>'+t('등록 기록','Submissions')+'</summary>'+[...receiptRows,...keys(job).map(k=>{const j=read(k);return esc(j.header.profile.name+' · '+(j.msg||(j.finished?'Queued':'In progress')))})].join('<br>')+'</details></section>')
+ legacyForm()+'<details><summary>'+t('등록 기록','Submissions')+'</summary>'+[...receiptRows,...keys(job).map(k=>{const j=read(k);return esc(j.header.profile.name+' · '+(j.msg||(j.finished?'Queued':'In progress')))})].join('<br>')+'</details></section>')
  const input=(k:string)=>$<HTMLInputElement>('#cs-'+k),msg=(s:unknown)=>input('msg').textContent=String(s)
+ bindLegacy()
  const enabled=input('enabled')
  enabled.onchange=()=>{input('sharing').hidden=!enabled.checked}
  enabled.onchange(new Event('change'))
@@ -155,13 +248,13 @@ export function communitySettings(records:Run[]){
  const x=attachments[k]
  input(k+'-out').textContent=x?k==='hardware'?x.gpu:((x.bytes/1e9).toFixed(2)+' GB · '+x.sha.slice(0,12)):'—'
  }
- input('preview').textContent=JSON.stringify(p.profiles.map(x=>x.public),null,2)
+ input('preview').textContent=JSON.stringify(p.profiles.map(x=>visibleProfile(x.public)),null,2)
  }
  refresh()
  input('profile').onchange=()=>{
  const x=p.profiles[+input('profile').value]
  input('model').value=x?.model||'';input('url').value='';input('url').placeholder=x?t('기존 주소 유지','Keep existing URL'):'http://127.0.0.1:8080/v1'
- for(const k of Object.keys(fields))input(k).value=x?.public[k]??''
+ for(const k of [...Object.keys(fields),'block'])input(k).value=x?.public[k]??''
  for(const k of ['file','binary','hardware'])attachments[k]=x?.public[k]
  refresh()
  }
@@ -184,15 +277,17 @@ export function communitySettings(records:Run[]){
  input('profile-save').onclick=async()=>{
  try{
  const idx=+input('profile').value,model=input('model').value.trim(),url=input('url').value.trim()
- const data:any={...attachments}
+ const data:any={...attachments,block:input('block').value}
  for(const k of Object.keys(fields)){
  const v=input(k).value.trim()
  if(!clean(v))throw Error('Public fields must not contain secrets or paths')
- if(v)data[k]=k==='params'?Number(v.replaceAll(',','')):v
+ if(v)data[k]=(k==='params'||k==='bpw')?Number(v.replaceAll(',','')):v
  }
  if(!model||!data.name||!data.engine||(!url&&idx<0))throw Error('Base URL · Model ID · Public name · Engine')
  if(data.params!==undefined&&(!Number.isSafeInteger(data.params)||data.params<=0))throw Error('Parameter count')
- if(data.params&&data.file)data.bpw=Number((data.file.bytes*8/data.params).toFixed(5))
+ if(data.bpw!=null&&(!Number.isFinite(data.bpw)||data.bpw<=0))throw Error('Invalid bpw')
+ if(!data.bpw&&data.params&&data.file)data.bpw=Number((data.file.bytes*8/data.params).toFixed(5))
+ visibleProfile(data)
  const server=url?await serverKey(baseURL(url)):p.profiles[idx].server
  if(p.profiles.some((x,i)=>i!==idx&&x.model===model&&x.server===server))throw Error('Duplicate profile')
  p.profiles[idx<0?p.profiles.length:idx]={server,model,public:data}

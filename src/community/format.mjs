@@ -29,13 +29,17 @@ export function cleanSettings(s){
  }
  return {...(s.execution==='independent'&&s.lanes?{lanes:s.lanes}:{}),seed:s.seed,max_tokens:s.max_tokens,temperature:s.temperature,top_p:s.top_p,execution:s.execution||'serial',concurrency:s.concurrency||1,extra}
 }
-export async function sample(a,d,publish){
- if(!d||typeof d.text!=='string'||!['pass','fail','limit'].includes(a.status))throw Error('Incomplete answer')
+export function metrics(a){
  const row={}
  for(const k of ['idx','rep','seed','status','tokens','finish','source','elapsed_ms','first_ms','decode_tps','prefill_tps','prompt_tokens','prompt_n','predicted_n','prompt_ms','predicted_ms','reasoning_tokens','draft_accepted','draft_proposed','verify_rounds','verify_ms','cached_tokens']){
   const v=a[k]??a.more?.[k]
   if(v!=null&&(typeof v==='number'||['status','finish','source'].includes(k)))row[k]=typeof v==='number'?Math.round(v*1000)/1000:v
  }
+ return row
+}
+export async function sample(a,d,publish){
+ if(!d||typeof d.text!=='string'||!['pass','fail','limit'].includes(a.status))throw Error('Incomplete answer')
+ const row=metrics(a)
  row.answerHash=await digest(d.text)
  // GPQA answers may echo non-public items. Never publish those or streamed reasoning.
  const text=publish&&!(a.idx>=100&&a.idx<150)&&!/<\/?(?:think|analysis|reasoning)\b|\[THINK\]/i.test(d.text)
@@ -53,3 +57,19 @@ export async function sample(a,d,publish){
  return row
 }
 
+
+// Only the primary FFN weight format belongs in a public model description.
+export function modelProfile(p){
+ const out={}
+ for(const k of ['name','quant','block','bpw','file','sizeBytes'])if(p[k]!=null&&p[k]!=='')out[k]=p[k]
+ if(out.quant&&!/^[a-z0-9][a-z0-9_.-]{0,31}$/i.test(out.quant))throw Error('Enter one primary weight format')
+ if(out.block&&!['MoE','Dense'].includes(out.block))throw Error('Invalid FFN')
+ if(out.file)delete out.sizeBytes
+ return out
+}
+export function legacyReport(run,app,profile,rows){
+ if(run.pack!==PACK||run.archive||!run.settings)throw Error('Original Truth 200 run required')
+ const header={schema:1,legacy:true,app,grader:'legacy',nonce:crypto.randomUUID(),pack:PACK,
+  mode:run.mode,settings:cleanSettings(run.settings),profile:modelProfile(profile),answers:false}
+ return {header,online:false,duration:null,rows}
+}

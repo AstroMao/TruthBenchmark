@@ -1,4 +1,4 @@
-import {PACK,digest,cleanSettings} from './format.mjs'
+import {PACK,digest,cleanSettings,modelProfile} from './format.mjs'
 const assert=(ok,msg='Invalid run')=>{if(!ok)throw Error(msg)}
 const num=x=>Number.isFinite(x)&&x>=0&&x<=Number.MAX_SAFE_INTEGER
 const int=x=>num(x)&&Number.isSafeInteger(x)
@@ -21,8 +21,13 @@ export async function unpack(files,sha){
 export async function validate(run){
  keys(run,['header','rows','duration','online'])
  const {header:h,rows,duration,online}=run
- keys(h,['pack','mode','settings','profile','app','nonce','parent','answers','schema','grader'])
- assert(h.schema===1&&h.pack===PACK&&label(h.app)&&label(h.grader)&&typeof h.answers==='boolean'&&typeof online==='boolean'&&num(duration)&&duration>0)
+ const legacy=h?.legacy===true
+ keys(h,['legacy','pack','mode','settings','profile','app','nonce','parent','answers','schema','grader'])
+ assert(h.schema===1&&h.pack===PACK&&label(h.app)&&label(h.grader)&&typeof h.answers==='boolean'&&typeof online==='boolean'&&(legacy?duration===null:num(duration)&&duration>0))
+ if(legacy){
+  assert(!online&&!h.answers&&h.grader==='legacy'&&h.parent==null&&/^\d+\.\d+\.\d+$/.test(h.app),'Invalid legacy metadata')
+  assert(stable(h.profile)===stable(modelProfile(h.profile)),'Unexpected legacy profile')
+ }else assert(h.legacy===undefined&&h.grader!=='legacy')
  assert(typeof h.nonce==='string'&&/^[0-9a-f-]{36}$/.test(h.nonce)&&(h.parent==null||int(h.parent)))
  const {mode:m,settings:s,profile:p}=h
  keys(m,['kind','count','need'])
@@ -31,14 +36,16 @@ export async function validate(run){
  assert(int(s.seed)&&s.seed<=4294967295&&int(s.max_tokens)&&num(s.temperature)&&num(s.top_p)&&s.top_p<=1&&int(s.concurrency)&&s.concurrency>0&&['parallel','serial','independent'].includes(s.execution)&&(s.execution==='parallel'||s.concurrency===1))
  if(s.execution==='independent')assert(int(s.lanes)&&s.lanes>=1&&s.lanes<=256)
  assert(stable(s)===stable(cleanSettings(s)),'Unknown settings')
- keys(p,['name','family','quant','bpw','file','binary','engine','version','commit','kv','draft','experts','context','cuda','hardware','params','options'])
+ keys(p,['name','quant','block','bpw','file','sizeBytes','binary','engine','version','commit','kv','draft','context','cuda','hardware','params'])
+ modelProfile(p)
  for(const [k,v] of Object.entries(p)){
   if(['file','binary'].includes(k)){keys(v,['sha','bytes','parts']);assert(hex(v.sha)&&int(v.bytes)&&v.bytes>0&&int(v.parts)&&v.parts>0)}
   else if(k==='hardware'){keys(v,['cpu','ram','os','gpu']);assert(label(v.cpu)&&num(v.ram)&&label(v.os)&&label(v.gpu))}
+  else if(k==='sizeBytes')assert(int(v)&&v>0&&!p.file)
   else if(k==='bpw'||k==='params')assert(num(v)&&v>0)
   else assert(label(v))
  }
- assert(label(p.name)&&p.name.trim()&&label(p.engine)&&p.engine.trim())
+ assert(label(p.name)&&p.name.trim()&&(legacy||label(p.engine)&&p.engine.trim()))
  if(p.file&&p.params)assert(Math.abs(p.bpw-p.file.bytes*8/p.params)<.001)
  assert(Array.isArray(rows)&&rows.length===200*m.count,'Incomplete benchmark')
  const flags=new Set(),hist=[],answers=[]
@@ -87,12 +94,12 @@ export async function validate(run){
   hist.push([r.idx,r.rep,r.status,r.tokens,r.elapsed_ms,r.answerHash])
   answers.push(r.answerHash)
  }
- if(spent>duration*s.concurrency*1.02+1000)flags.add('wall clock')
- if(!online)flags.add('offline start')
+ if(!legacy&&spent>duration*s.concurrency*1.02+1000)flags.add('wall clock')
+ if(!legacy&&!online)flags.add('offline start')
  if(s.extra.seed===false||s.extra.seed===null)flags.add('no wire seed')
  const count=measured===rows.length?tokens:null
- const key=await digest(stable([h.pack,h.grader,m,s,p]))
- return {header:h,key,fingerprint:await digest(stable(hist)),output:await digest(stable(answers)),flags:[...flags],correct,areas,limits,accuracy:correct/2,tokens:count,perCorrect:correct&&count?count/(m.count*correct):null,tts:median(times)/1000,ttft:median(ttft),decode:dt?decode*1000/dt:null,prefill:pt?pre*1000/pt:null,duration}
+ const key=await digest(stable([h.pack,legacy?'legacy/'+h.app:h.grader,m,s,p]))
+ return {header:h,key,fingerprint:await digest(stable(hist)),output:await digest(stable(answers)),flags:[...flags],correct,areas,limits,accuracy:correct/2,tokens:count,perCorrect:correct&&count?count/(m.count*correct):null,tts:median(times)/1000,ttft:ttft.length===rows.length?median(ttft):null,decode:dt?decode*1000/dt:null,prefill:pt?pre*1000/pt:null,duration}
 }
 export function median(a){
  const v=a.filter(Number.isFinite).sort((a,b)=>a-b),n=v.length
@@ -108,7 +115,7 @@ export function aggregate(records){
    best[k]=median(v)
    best[k+'Mean']=v.length?v.reduce((a,b)=>a+b,0)/v.length:null
   }
-  best.level=best.header.profile.file?(users.length>=2?'Cross-reported':'Checked'):'Community'
+  best.level=best.header.legacy?'Legacy':best.header.profile.file?(users.length>=2?'Cross-reported':'Checked'):'Community'
   return best
  })
 }

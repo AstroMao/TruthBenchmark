@@ -11,15 +11,18 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import time
 import traceback
 import uuid as uuid_module
+from html import escape as html_escape
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import engine
 import store
 from engine import BenchError
-from fastapi import FastAPI, File, Form, UploadFile, WebSocket
-from fastapi.responses import JSONResponse, Response
+from fastapi import FastAPI, File, Form, Request, UploadFile, WebSocket
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 REPO = Path(__file__).resolve().parent.parent
@@ -27,6 +30,114 @@ DIST = REPO / "dist"
 DATA = store.DATA
 UPLOADS = DATA / "uploads"
 PREFS_FILE = DATA / "web-prefs.json"
+KEYS_FILE = DATA / "api-keys.json"
+CONN_FILE = DATA / "connections.json"
+
+
+# --------------------------------------------------------------------------
+# Server-side API key + last-connection store.
+#
+# The upstream UI deliberately never persists API keys (the key input is
+# cleared on dialog close). For a self-hosted server the user asked for the
+# key to be remembered, so keys live here instead: mode 0600 JSON on the
+# host, injected only when a request arrives with an empty key field, never
+# returned to any browser, never written into run records or exports.
+
+def _read_json_file(path: Path) -> dict:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_private_json(path: Path, value: dict) -> None:
+    DATA.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def _url_variants(url) -> list:
+    """Normalized aliases of one base URL (trailing slash, /v1 suffix)."""
+    try:
+        parts = urlsplit(str(url).strip())
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            return []
+        port = f":{parts.port}" if parts.port else ""
+        path = parts.path.rstrip("/")
+        base = f"{parts.scheme.lower()}://{parts.hostname.lower()}{port}{path}"
+        out = {base, base + "/v1" if not path.endswith("/v1") else base[:-3]}
+        return sorted(out)
+    except ValueError:
+        return []
+
+
+def saved_key_for(url) -> str:
+    variants = set(_url_variants(url))
+    if not variants:
+        return ""
+    keys = _read_json_file(KEYS_FILE).get("keys")
+    if not isinstance(keys, dict):
+        return ""
+    for variant in variants:
+        value = keys.get(variant)
+        if isinstance(value, str) and value:
+            return value
+    return ""
+
+
+def remember_key(url, key) -> None:
+    key = str(key or "").strip()
+    variants = _url_variants(url)
+    if not key or not variants:
+        return
+    data = _read_json_file(KEYS_FILE)
+    existing = data.get("keys")
+    keys = existing if isinstance(existing, dict) else {}
+    for variant in variants:
+        keys[variant] = key
+    data["keys"] = keys
+    _write_private_json(KEYS_FILE, data)
+
+
+def forget_key(url) -> None:
+    variants = set(_url_variants(url))
+    data = _read_json_file(KEYS_FILE)
+    existing = data.get("keys")
+    keys = existing if isinstance(existing, dict) else {}
+    changed = False
+    for variant in list(keys):
+        if variant in variants:
+            del keys[variant]
+            changed = True
+    if changed:
+        data["keys"] = keys
+        _write_private_json(KEYS_FILE, data)
+
+
+def remember_connection(url, model=None) -> None:
+    url = str(url or "").strip()
+    if not url:
+        return
+    entry = {"url": url, "ts": int(time.time() * 1000)}
+    if model:
+        entry["model"] = str(model)
+    data = _read_json_file(CONN_FILE)
+    data["last"] = entry
+    _write_private_json(CONN_FILE, data)
+
+
+def saved_connection():
+    last = _read_json_file(CONN_FILE).get("last")
+    if isinstance(last, dict) and isinstance(last.get("url"), str) and last["url"]:
+        return {"url": last["url"], "model": str(last.get("model") or "")}
+    return None
+
+
+def _mask_key(key: str) -> str:
+    return key[:4] + "…" + key[-2:] if len(key) > 8 else "••••••"
 
 app = FastAPI()
 
@@ -117,6 +228,12 @@ async def cmd_generate(args):
     config = args.get("config")
     if not isinstance(config, dict):
         raise BenchError("config")
+    typed_key = str(config.get("key") or "")
+    if not typed_key:
+        injected = saved_key_for(str(config.get("url", "")))
+        if injected:
+            # Shallow copy: the injected key never reaches stored metadata.
+            config = {**config, "key": injected}
     prompt = args.get("prompt")
     if not isinstance(prompt, str):
         raise BenchError("prompt")
@@ -129,11 +246,25 @@ async def cmd_generate(args):
         if cid:
             HUB.send(cid, payload)
 
-    return await engine.generate(config, prompt, seed, send)
+    result = await engine.generate(config, prompt, seed, send)
+    remember_connection(config.get("url"), config.get("model"))
+    if typed_key:
+        remember_key(config.get("url"), typed_key)
+    return result
 
 
 async def cmd_models(args):
-    return await engine.models(str(args.get("url", "")), str(args.get("key", "")))
+    url = str(args.get("url", ""))
+    typed_key = str(args.get("key", ""))
+    result = await engine.models(url, typed_key or saved_key_for(url))
+    remember_connection(url)
+    if typed_key:
+        remember_key(url, typed_key)
+    return result
+
+
+async def cmd_get_default_connection(args):
+    return saved_connection()
 
 
 async def cmd_cancel_request(args):
@@ -284,6 +415,7 @@ async def cmd_encoder_status(args):
 COMMANDS = {
     "generate": cmd_generate,
     "models": cmd_models,
+    "get_default_connection": cmd_get_default_connection,
     "cancel_request": cmd_cancel_request,
     "get_pack": cmd_get_pack,
     "list_packs": cmd_list_packs,
@@ -425,6 +557,108 @@ async def import_pack(file: UploadFile = File(...)):
     except BenchError as exc:
         return {"ok": False, "error": str(exc)}
     return {"ok": True, "data": view}
+
+
+# --------------------------------------------------------------------------
+# /keys — server-side API key management page (masked display only).
+
+KEYS_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Truth Benchmark · API keys</title>
+<style>
+body{font-family:system-ui,-apple-system,sans-serif;background:#101316;color:#e6e6e6;
+     max-width:780px;margin:36px auto;padding:0 16px;line-height:1.45}
+h1{font-size:20px;margin-bottom:4px}
+.note{color:#9ca3af;font-size:13px}
+form.add{display:flex;gap:8px;margin:18px 0;flex-wrap:wrap}
+input{background:#1a1f24;border:1px solid #333a41;color:#eee;padding:9px 10px;
+      border-radius:6px;font-size:14px}
+form.add input[name=url]{flex:2;min-width:240px}
+form.add input[name=key]{flex:1;min-width:140px}
+button{background:#2563eb;border:0;color:#fff;padding:9px 16px;border-radius:6px;
+       cursor:pointer;font-size:14px}
+button.del{background:#7f1d1d;padding:5px 10px;font-size:12px}
+table{width:100%;border-collapse:collapse;margin-top:8px}
+td,th{text-align:left;padding:8px 6px;border-bottom:1px solid #2a2f34;font-size:14px}
+th{color:#9ca3af;font-weight:600}
+code{background:#1a1f24;padding:2px 6px;border-radius:4px;font-size:13px}
+.err{color:#fca5a5;font-size:13px}
+a{color:#93c5fd}
+</style></head><body>
+<h1>API keys <span class="note">(server-side)</span></h1>
+<p class="note">Stored on the server in <code>api-keys.json</code> (mode 600) and attached
+automatically whenever a benchmark request arrives with an empty API&nbsp;key field.
+Keys are never sent back to the browser, never written into run records or exports.
+Typing a key once in <em>Connect &amp; run</em> and checking the connection also saves it here.</p>
+__ERR____LAST__
+<form class="add" method="post" action="/keys/add">
+  <input name="url" placeholder="Base URL — e.g. http://10.10.1.253:4000/v1" required>
+  <input name="key" type="password" placeholder="API key" required autocomplete="off">
+  <button type="submit">Save key</button>
+</form>
+<table><tr><th>Base URL</th><th>Key</th><th></th></tr>
+__ROWS__
+</table>
+<p class="note"><a href="/">← back to the app</a></p>
+</body></html>
+"""
+
+
+def _keys_rows() -> str:
+    existing = _read_json_file(KEYS_FILE).get("keys")
+    keys = existing if isinstance(existing, dict) else {}
+    grouped: dict = {}
+    for url, key in sorted(keys.items()):
+        canonical = url[:-3] if url.endswith("/v1") else url
+        grouped.setdefault(canonical, key)
+    rows = []
+    for url, key in grouped.items():
+        rows.append(
+            "<tr><td><code>" + html_escape(url) + "</code></td><td><code>"
+            + html_escape(_mask_key(str(key))) + "</code></td>"
+            "<td><form method=\"post\" action=\"/keys/delete\" style=\"margin:0\">"
+            "<input type=\"hidden\" name=\"url\" value=\"" + html_escape(url) + "\">"
+            "<button class=\"del\" type=\"submit\">Delete</button></form></td></tr>")
+    return "\n".join(rows) or "<tr><td colspan=\"3\" class=\"note\">No keys stored yet.</td></tr>"
+
+
+@app.get("/keys")
+async def keys_page(err: int = 0):
+    last = saved_connection()
+    last_html = ""
+    if last:
+        last_html = ("<p class=\"note\">Last connection: <code>"
+                     + html_escape(str(last.get("url", ""))) + "</code>"
+                     + (" · model <code>" + html_escape(str(last.get("model", ""))) + "</code>"
+                        if last.get("model") else "") + "</p>")
+    page = (KEYS_PAGE.replace("__ROWS__", _keys_rows())
+            .replace("__LAST__", last_html)
+            .replace("__ERR__", "<p class=\"err\">Could not save — check the URL and key.</p>"
+                     if err else ""))
+    return Response(content=page, media_type="text/html; charset=utf-8")
+
+
+@app.post("/keys/add")
+async def keys_add(request: Request):
+    form = await request.form()
+    url = str(form.get("url", "")).strip()
+    key = str(form.get("key", "")).strip()
+    try:
+        engine.endpoint(url, "models")
+        if not key or len(key) > 4096:
+            raise BenchError("invalid key")
+        remember_key(url, key)
+    except (BenchError, ValueError):
+        return RedirectResponse("/keys?err=1", status_code=303)
+    return RedirectResponse("/keys", status_code=303)
+
+
+@app.post("/keys/delete")
+async def keys_delete(request: Request):
+    form = await request.form()
+    forget_key(str(form.get("url", "")))
+    return RedirectResponse("/keys", status_code=303)
 
 
 app.mount("/", StaticFiles(directory=str(DIST), html=True), name="dist")

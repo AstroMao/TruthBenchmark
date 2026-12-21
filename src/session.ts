@@ -620,6 +620,14 @@ export function setup(session:Session,resume:boolean,focus?:Line){
  }
  modal().addEventListener('close',()=>form.querySelectorAll<HTMLInputElement>('.key').forEach(input=>input.value=''),{once:true})
  if(resume)pending.forEach(add);else add()
+ invoke<{url:string;model:string}|null>('get_default_connection').then(d=>{
+  if(!d||!d.url)return
+  document.querySelectorAll('#endpoints .endpoint').forEach(el=>{
+   const u=el.querySelector<HTMLInputElement>('.url'),m=el.querySelector<HTMLInputElement>('.model')
+   if(u&&!u.value){u.value=d.url;u.dispatchEvent(new Event('input',{bubbles:true}))}
+   if(m&&!m.value&&!m.readOnly&&d.model){m.value=d.model;m.dispatchEvent(new Event('input',{bubbles:true}))}
+  })
+ }).catch(()=>{})
  if(recipe){
   const banner=document.createElement('div');banner.className='flow'
   banner.textContent='#'+pendingRecipe.issue+' · '+recipe.profile.name+' · '+(recipe.profile.engine||'Legacy')+' · '+t('추론 설정 적용','Sampling settings applied')

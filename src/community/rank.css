@@ -1,1 +1,107 @@
-.tbRanks{--mint:#44deb6;color:#ebeff4;text-align:left;line-height:1.5;font:14px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums;min-height:300px}.tbRanks .rkTitle,.tbRanks .rkTools{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap}.tbRanks .rkTitle{font-weight:700;color:var(--mint);letter-spacing:.09em}.tbRanks small{display:block;color:#a4afbb;font-size:12px;font-weight:400;letter-spacing:0;overflow-wrap:anywhere}.tbRanks .rkStats{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:12px;margin:21px 0}.tbRanks .rkStats div,.tbRanks article,.tbRanks .rkEmpty{border-radius:16px;background:#1c2129;border:1px solid #2e363e;padding:18px;color:#b3bfcc}.tbRanks .rkStats strong{display:block;color:#eff4fa;font-size:29px;line-height:1.3}.tbRanks .rkStats div:first-child strong,.tbRanks button:not(:disabled){color:var(--mint)}.tbRanks .rkTools{justify-content:flex-start;margin:16px 0}.tbRanks input,.tbRanks button,.tbRanks select{background:#1d242c;border:1px solid #37404b;border-radius:8px;color:inherit;font:inherit;padding:8px;max-width:235px;accent-color:var(--mint)}.tbRanks button{cursor:pointer}.tbRanks button:disabled{opacity:.5}.tbRanks input[type=range]{flex:1;max-width:100%;padding:0}.tbRanks .rkEmpty{text-align:center;padding:64px 16px}.tbRanks .rkEmpty b{color:#fff;font-size:19px}.tbRanks #rkList{overflow:auto}.tbRanks table{border-collapse:collapse;width:100%;font-weight:650}.tbRanks td,.tbRanks th{padding:12px 9px;text-align:right;border-bottom:1px solid #323943;white-space:nowrap}.tbRanks td:nth-child(2),.tbRanks th:nth-child(2){text-align:left;white-space:normal;min-width:190px}.tbRanks td button{border:none;background:none;padding:0;overflow-wrap:anywhere;text-align:left}.tbRanks th{font-size:12px;color:#a6b2c1}.tbRanks tr:hover{background:#202730}.tbRanks #rkPanel{margin-top:24px}.tbRanks .rkTrack{height:10px;border-radius:4px;background:#394451;margin:8px 0 18px}.tbRanks .rkTrack div{height:100%;background:var(--t);border-radius:4px}.tbRanks #rkBars strong{color:var(--t)}.tbRanks #rkInspect{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:12px}.tbRanks article{min-width:0;overflow-wrap:anywhere}.tbRanks pre{padding:10px;max-height:330px;overflow:auto;color:#fff;background:#131820;white-space:pre-wrap;font:13px/1.5 Consolas,monospace}.tbRanks details{margin:12px 0}.tbRanks summary{cursor:pointer}.tbRanks button:hover{border-color:var(--mint)}
+.tbRanks{--mint:#41e2bb;--muted:#aab5c3;--border:#343c47;color:#edf2f8;font:14px/1.45 "Segoe UI Variable Text","Segoe UI","Malgun Gothic",sans-serif;font-variant-numeric:tabular-nums;min-height:340px;container-type:inline-size;text-align:left}
+dialog.rankDialog{overflow:hidden}
+dialog.rankDialog[open]{display:flex;flex-direction:column}
+dialog.rankDialog .dialogHead{flex:none;padding:13px 22px}
+dialog.rankDialog .dialogHead h2{font-size:19px}
+#communityRanks.tbRanks{padding:0;min-height:0;overflow:auto;scrollbar-gutter:stable}
+.tbRanks *{box-sizing:border-box}
+.tbRanks [hidden]{display:none!important}
+.tbRanks :is(button,input,select){font:inherit;color:inherit;accent-color:var(--mint);border:1px solid #394351;border-radius:9px;padding:0 12px;min-width:0;background:#222932;height:38px}
+.tbRanks :is(button,select){cursor:pointer;font-weight:600}
+.tbRanks button{display:inline-flex;align-items:center;gap:7px;justify-content:center}
+.tbRanks button:hover:not(:disabled),.tbRanks select:hover{border-color:#5d6d7b;background:#28323c}
+.tbRanks button:disabled{opacity:.5;cursor:default}
+.tbRanks :focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
+.tbRanks :is(h3,p){margin:0}
+.tbRanks small,.tbRanks .rkStamp{display:block;font-size:12px;color:var(--muted);font-weight:450}
+.tbRanks .rkLayout{display:grid;grid-template-columns:clamp(224px,23%,268px) minmax(0,1fr);min-height:min(490px,69vh)}
+.tbRanks aside{background:#15191f;padding:22px 13px;border-right:1px solid var(--border);min-width:0}
+.tbRanks .rkEyebrow{font-size:13px;font-weight:650;color:var(--muted);margin:0 10px 14px}
+.tbRanks .rkNode{display:flex;align-items:center;border-radius:8px;margin:3px 0}
+.tbRanks .rkNode:hover{background:#232b34}
+.tbRanks .rkNode.active{background:#193a34;color:var(--mint)}
+.tbRanks .rkNode button,.tbRanks .rkRow button{background:transparent!important;border:none;justify-content:start;text-align:left;white-space:normal;overflow-wrap:anywhere;height:auto}
+.tbRanks .rkNode button{flex:1;padding:9px 5px;gap:9px;font-size:13px;min-height:36px}
+.tbRanks .rkNode .rkFold{flex:0 0 22px;justify-content:center;padding:0 2px;color:#a6b4c4}
+.tbRanks .rkNode .rkFold+button{padding-left:1px}
+.tbRanks .rkFold[aria-expanded=true] svg{transform:rotate(90deg)}
+.tbRanks .rkNode i{border-radius:50%;background:#7d8c9f;flex:0 0 6px;height:6px;margin-left:4px}
+.tbRanks .rkNode.active i{background:var(--mint)}
+.tbRanks .rkKids .rkKids{border-left:1px solid #34404a;padding-left:6px;margin-left:10px}
+.tbRanks #rkTree>.rkBranch>.rkNode button{padding-left:10px;font-size:14px}
+.tbRanks .rkContent{padding:22px;min-width:0}
+.tbRanks .rkActions,.tbRanks .rkHeading,.tbRanks .rkTools{display:flex;gap:10px;align-items:center}
+.tbRanks .rkSearch{position:relative;flex:1;min-width:0}
+.tbRanks .rkSearch svg{position:absolute;left:13px;top:12px;color:var(--muted)}
+.tbRanks .rkSearch input{padding:0 12px 0 39px;width:100%;background:#11161b}
+.tbRanks .rkSearch input::placeholder{color:#95a3b5}
+.tbRanks .rkActions :is(input,button){height:42px}
+.tbRanks #watch:not(:disabled){color:#082920;background:var(--mint);border-color:var(--mint)}
+.tbRanks button[aria-pressed=true]:not([data-node]),.tbRanks #rkToggle[aria-expanded=true]{color:var(--mint);border-color:#327765}
+.tbRanks .rkTools{flex-wrap:wrap;margin:14px 0}
+.tbRanks .rkTools :is(button,select){height:34px;font-size:13px;max-width:100%}
+.tbRanks .rkHeading{justify-content:space-between;margin:23px 0 14px}
+.tbRanks .rkHeading h3{font-size:19px;overflow-wrap:anywhere}
+.tbRanks .rkHeading select{font-size:13px;height:34px;flex:none}
+.tbRanks #rkList{border-radius:13px;overflow:hidden;border:1px solid var(--border);background:#1e242c}
+.tbRanks .rkRow{display:grid;grid-template-columns:45px minmax(0,1fr) minmax(136px,21%) minmax(76px,13%) minmax(89px,14%) 120px;gap:8px;align-items:center;padding:17px 12px;text-align:center;cursor:default;border-top:1px solid var(--border)}
+.tbRanks .rkRow.rkHead{background:#14191f;padding:12px;color:var(--muted);font-size:12px;cursor:default;border:none}
+.tbRanks .rkRow>:nth-child(2){text-align:left}
+.tbRanks .rkEntry .rkRow:has(.rkPick input:checked){background:#233238}
+.tbRanks .rkPlace{font-size:17px;justify-self:center;color:#c8d3df;background:#303944;border-radius:9px;min-width:32px;padding:4px}
+.tbRanks .rkPlace.first{color:#ffd276;background:#493d25}
+.tbRanks .rkName{display:grid;min-width:0;overflow-wrap:anywhere;gap:3px;padding:0;color:#f4f7fa}
+.tbRanks .rkName strong{font-size:16px;font-weight:700}
+.tbRanks .rkName span{color:var(--mint);font-size:13px}
+.tbRanks .rkNumber{font-size:15px;font-weight:650}
+.tbRanks .rkNumber small{font-size:11px}
+.tbRanks .rkAccuracy{display:grid;grid-template-columns:auto auto;align-items:baseline;justify-content:space-between;gap:5px;color:var(--mint)}
+.tbRanks .rkAccuracy b{font-size:21px;letter-spacing:-.03em}
+.tbRanks .rkAccuracy small{white-space:nowrap;font-size:12px}
+.tbRanks .rkAccuracy>div{height:6px;border-radius:5px;overflow:hidden;background:#3c4652;grid-column:1/-1}
+.tbRanks .rkAccuracy i{display:block;background:var(--mint);height:100%;border-radius:5px}
+.tbRanks input[type=checkbox]{height:18px;width:18px;margin:auto;cursor:pointer}
+.tbRanks .rkStamp{margin-top:16px;text-align:right}
+.tbRanks .rkEmpty{text-align:center;padding:48px 6px;color:var(--muted)}
+
+.tbRanks .rkOrder,.tbRanks .rkBounds,.tbRanks .rkBounds label,.tbRanks .rkGo{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tbRanks .rkOrder button,.tbRanks .rkBounds button,.tbRanks .rkBounds input,.tbRanks .rkGo .rkBench{height:32px;font-size:13px;padding:0 10px}
+.tbRanks .rkOrder button[aria-pressed=true]{background:#173d36}
+.tbRanks #reverse{margin-left:auto}
+.tbRanks .rkBounds{margin:12px 0 17px;font-size:13px;color:var(--muted)}
+.tbRanks .rkBounds input{width:87px;text-align:right}
+.tbRanks .rkBounds b{margin-right:5px}
+.tbRanks .rkGo{justify-content:center;gap:10px}
+.tbRanks .rkGo .rkPick{display:grid;place-items:center;flex:none;width:34px;height:34px;cursor:pointer;border:1px solid #455667;border-radius:8px;background:#161c23;padding:0;margin:0}
+.tbRanks .rkPick input[type=checkbox]{margin:0;padding:0}
+.tbRanks .rkGo .rkPick:is(:hover,:focus-within,:has(:checked)){border-color:var(--mint);background:#17443d}
+.tbRanks .rkGo .rkPick:is(:hover,:focus-within){box-shadow:0 0 0 3px #41e2bb25}
+.tbRanks .rkGo .rkPick:active{background:#246456}
+.tbRanks .rkGo .rkBench{padding:0 8px;border:1px solid #455667;border-radius:8px;color:#e6edf7;white-space:nowrap}
+.tbRanks .rkGo .rkBench:hover{color:var(--mint);border-color:var(--mint)}
+.tbRanks .rkRow.rkHead button{justify-content:center;font-size:12px;padding:0;color:var(--muted)}
+.tbRanks .rkNumber.chosen{color:var(--mint);font-size:17px}
+.tbRanks .rkAccuracy:not(.chosen){color:#eef4fa}
+.tbRanks #rkPanel:not(:empty){margin:10px 0;color:#ffd784}
+@container (max-width:985px){
+.tbRanks .rkLayout{grid-template-columns:210px minmax(0,1fr)}
+.tbRanks .rkContent{padding:16px}
+.tbRanks .rkRow{grid-template-columns:35px minmax(0,1fr) 110px 77px 86px 89px;gap:4px;padding:13px 7px}
+.tbRanks .rkAccuracy{grid-template-columns:1fr;gap:1px}
+.tbRanks .rkAccuracy>div{margin-top:6px}
+.tbRanks .rkName strong{font-size:14px}
+}
+@container (max-width:800px){
+.tbRanks .rkLayout{display:block}
+.tbRanks aside{max-height:180px;overflow:auto;padding:10px 16px;border-bottom:1px solid var(--border)}
+.tbRanks .rkEyebrow{margin-bottom:5px}
+}
+@container (max-width:575px){
+.tbRanks .rkRow{grid-template-columns:32px minmax(0,1fr) 87px 77px}
+.tbRanks .rkRow>:is(:nth-child(4),:nth-child(5)){display:none}
+.tbRanks .rkRow .rkNumber.chosen{display:block;grid-column:2;grid-row:2;text-align:left}
+.tbRanks .rkHeading{flex-wrap:wrap}
+.tbRanks .rkActions{flex-wrap:wrap}
+.tbRanks .rkSearch{flex-basis:100%}
+.tbRanks .rkContent{padding:10px}
+}

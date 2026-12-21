@@ -70,6 +70,10 @@ export function compareAnswers(board:Board,external?:External){
    cell.querySelector<HTMLElement>('.written')!.textContent=t('내용 없음','No response')
    return
   }
+  if(a.published){
+   show(a.published.detail??{text:t('답변 비공개','Answer not shared'),reasoning:''})
+   return
+  }
   if(detail){show(detail);return}
   cell.querySelector<HTMLElement>('.written')!.textContent=t('불러오는 중…','Loading…')
   invoke<Detail|null>('load_detail',{id:line.run.id,idx,rep:a.rep}).then(show).catch(e=>{

@@ -162,9 +162,25 @@ export class Inspector {
    answer.textContent=empty()
   }
   answer.style.minHeight=''
+  scrub.parentElement?.querySelector('[data-public-grade]')?.remove()
   if(!committed)clear()
   if(detail){this.stream(detail);return}
   if(!a||a.status==='waiting'||a.status==='running')return
+  if(a.published){
+   const {detail:shared,regrade}=a.published
+   if(!shared){answer.textContent=t('답변 비공개','Answer not shared');return}
+   this.stream(shared);this.timeline(shared)
+   if(regrade){
+    const button=document.createElement('button')
+    button.className='tiny';button.textContent=t('다시 채점','Regrade locally')
+    button.onclick=async()=>{
+     button.disabled=true
+     try{button.textContent=await regrade()}catch(e){button.textContent=String(e);button.disabled=false}
+    }
+    scrub.after(button);button.dataset.publicGrade=''
+   }
+   return
+  }
   if(!committed)answer.textContent=t('불러오는 중…','Loading…')
   invoke<Detail|null>('load_detail',{id,idx,rep}).then(d=>{
    if(!valid())return

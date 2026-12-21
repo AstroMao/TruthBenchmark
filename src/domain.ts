@@ -2,8 +2,9 @@ import type {RaceData} from './race'
 export type Status='pass'|'fail'|'limit'|'running'|'waiting'|'error'
 export type Mode={kind:'quick'|'standard'|'custom'|'archive',count:number,need:number}
 export type Settings={execution?:'serial'|'parallel'|'independent',concurrency?:number,start?:number,end?:number,max_tokens:number,temperature:number,top_p:number,seed:number,extra?:Record<string,unknown>}
-export type Run={id:string,label:string,model:string,created:number,pack:string,mode:Mode,archive?:boolean,settings?:Settings,endpoint?:string}
-export type Attempt={idx:number,rep:number,status:Status,seed:number,tokens:number|null,note:string,note_en?:string,first_ms?:number|null,elapsed_ms?:number|null,prompt_tokens?:number|null,prefill_tps?:number|null,decode_tps?:number|null,source?:string,more?:Record<string,unknown>,finish?:string}
+export type Run={id:string,label:string,model:string,created:number,pack:string,mode:Mode,archive?:boolean,imported?:boolean,settings?:Settings,endpoint?:string}
+export type PublishedAttempt={mode:Mode,detail:Detail|null,regrade?:()=>Promise<string>}
+export type Attempt={published?:PublishedAttempt,idx:number,rep:number,status:Status,seed:number,tokens:number|null,note:string,note_en?:string,first_ms?:number|null,elapsed_ms?:number|null,prompt_tokens?:number|null,prefill_tps?:number|null,decode_tps?:number|null,source?:string,more?:Record<string,unknown>,finish?:string}
 export type Detail={text:string,reasoning:string,points?:[number,number,number,(number|null)?][]}
 export type Question={custom?:boolean,id:string,ko:string,en:string,category:string,source:string,source_id:string,prompt:string,seeds:number[],difficulty?:string,platform?:string,domain?:string,grader:string}
 export type PackInfo={hash:string,name:string,kind:'truth200'|'custom',count:number,active:boolean}
@@ -21,10 +22,12 @@ export const group=(run:Run,attempts:Attempt[],size=200):Line=>{
 }
 export const counted=(a:Attempt)=>!!a&&['pass','fail','limit'].includes(a.status)
 export function score(row:Attempt[],m:Mode):View{
+ const published=row[0]?.published
+ if(published)m=published.mode
  const a=row.slice(0,m.count).filter(Boolean),done=a.filter(counted),working=a.some(x=>x.status==='running')
  const n=m.kind==='archive'?row.length:m.count
  const samples=a.filter(x=>counted(x)||x.status==='running')
- const tokens=samples.length&&samples.every(x=>x.tokens!=null)?samples.reduce((s,x)=>s+x.tokens!,0)/samples.length:null
+ const tokens=samples.length&&samples.every(x=>x.tokens!=null)?samples.reduce((s,x)=>s+x.tokens!,0)/(published?1:samples.length):null
  let status:Status=working?'running':a.some(x=>x.status==='error')?'error':'waiting'
  if(n>0&&done.length===n)status=done.filter(x=>x.status==='pass').length>=m.need?'pass':done.every(x=>x.status==='limit')?'limit':'fail'
  return {tokens,status}

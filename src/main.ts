@@ -1,5 +1,5 @@
 import './style.css'
-import {startCommunity} from './community'
+import {startCommunity,communityRanks,publicAttempts,useRankingSettings,type PublishedResult} from './community'
 import {prepareLibrary} from './bootstrap'
 import {Hub} from './hub'
 import {startUpdates} from './updates'
@@ -15,6 +15,35 @@ import './workbench.css'
 let pack:Pack,board:Board,session:Session,records:Run[]=[],hub:Hub
 const list=async()=>{records=await invoke<Run[]>('list_runs');return records}
 const selected=()=>board.lines.map(x=>x.run.id)
+let ranking:{local:Board,entries:PublishedResult[],list:HTMLElement,scroll:number,lang:boolean}|undefined
+async function openRankingBoard(entries:PublishedResult[],valid:()=>boolean){
+ if(!entries.length||ranking||board.running||exportJob)return
+ const hash=entries[0].record.header.pack
+ const questions=hub.pack.hash===hash?hub.pack:await invoke<Pack>('get_pack',{hash})
+ if(!valid())return
+ if(questions.hash!==hash||questions.items.length!==200)throw Error(t('Truth 200 문제집을 확인하세요.','Check the Truth 200 question pack.'))
+ const same=new Set(entries.map(e=>e.record.header.profile.name)).size===1
+ const names=entries.map(({record:{header:{profile:p}}})=>[same&&p.quant?'':p.name,p.quant,p.bpw?p.bpw.toFixed(2)+' bpw':''].filter(Boolean).join(' · '))
+ const lines=entries.map((entry,i)=>{
+  const {issue,header:h}=entry.record
+  const label=names[i]+(names.indexOf(names[i])!==names.lastIndexOf(names[i])?' #'+issue:'')
+  return group({id:'community-'+issue,label,model:h.profile.name,created:0,pack:hash,mode:h.mode,settings:h.settings,imported:true},publicAttempts(entry),200)
+ })
+ const list=$('#communityRanks')
+ ranking={local:board,entries,list,scroll:list.scrollTop,lang:ko}
+ const mode=lines.map(l=>l.run.mode).reduce((a,b)=>a.count>=b.count?a:b)
+ board=new Board(questions,lines,mode);pack=questions;board.pos=200
+ modal().close();list.remove()
+ try{mount()}catch(error){await home();toast(String(error))}
+}
+function rankInfo(i:number){
+ if(!ranking)return ''
+ const {user,issue,header:{profile:p,app}}=ranking.entries[i].record
+ const bytes=p.file?.bytes??p.sizeBytes
+ const description=['@'+user,'#'+issue,'v'+app,p.engine,p.hardware?.gpu,bytes?(bytes/1e9).toFixed(2)+' GB':''].filter(Boolean).join(' · ')
+ return '<p>'+esc(description)+'</p>'+(p.file?'<details><summary>'+t('파일 정보','File details')+'</summary><code style="overflow-wrap:anywhere">SHA-256 '+esc(p.file.sha)+'</code></details>':'')+
+ '<button class="tiny" data-recipe="'+i+'">'+t('다음 벤치에 설정 적용','Use settings for next run')+'</button>'
+}
 async function openRecords(ids:string[],mode?:Mode){
  pack=hub.pack;board.pack=pack;board.projectId=hub.current?.id
  const picked=ids.map(id=>records.find(x=>x.id===id)).filter((v):v is Run=>!!v&&v.pack===pack.hash)
@@ -58,23 +87,31 @@ function inferenceSummary(run:Run){
   '<details><summary>'+t('전체 설정','All settings')+' · JSON</summary><pre>'+esc(JSON.stringify(s,null,2))+'</pre></details>'
 }
 function settings(){
- dialog(t('실행 설정','Run settings'),`<div class="padded stack"><div class="flow"><h3>${esc(pack.name)} · ${esc(modeName(board.mode))}</h3>${board.running||exportJob?'':'<button class="tiny" id="setInference">'+icon('Settings2',15)+t('새 벤치 추론 설정','New run settings')+'</button>'}</div>
- ${board.lines.map(l=>`<div class="box"><div class="sectionHead">${esc(l.run.label)} <small>${esc(modeName(l.run.mode))}</small></div><p class="note">${esc(l.run.model)}</p>
- ${inferenceSummary(l.run)}
+ dialog(t('실행 설정','Run settings'),`<div class="padded stack"><div class="flow"><h3>${esc(pack.name)} · ${esc(modeName(board.mode))}</h3>${ranking||board.running||exportJob?'':'<button class="tiny" id="setInference">'+icon('Settings2',15)+t('새 벤치 추론 설정','New run settings')+'</button>'}</div>
+ ${board.lines.map((l,i)=>`<div class="box"><div class="sectionHead">${esc(l.run.label)} <small>${esc(modeName(l.run.mode))}</small></div><p class="note">${esc(l.run.model)}</p>
+ ${inferenceSummary(l.run)}${rankInfo(i)}
  ${l.error?'<p class="errorMsg">'+esc(l.error)+'</p>':''}</div>`).join('')}
  <p class="hint">${t('문제팩','Question pack')} · ${esc(pack.hash.slice(0,16))} · ${pack.items.length}${t('문항',' questions')}</p></div>`)
+ if(ranking)modal().querySelectorAll<HTMLButtonElement>('[data-recipe]').forEach(b=>b.onclick=()=>useRankingSettings(ranking!.entries[Number(b.dataset.recipe)].record))
  if($('#setInference'))$('#setInference').onclick=()=>setup(session,false)
 }
 function save(){saveVideo(board)}
 async function home(){
  if(board.running||exportJob)return
+ if(ranking){
+  const {local,list:previous,scroll,lang}=ranking
+  board.dispose();board=local;pack=local.pack;ranking=undefined
+  hub.show();communityRanks(openRankingBoard,lang===ko?previous:undefined)
+  if(lang===ko)previous.scrollTop=scroll
+  return
+ }
  board.pause();board.panel.gen++;await list();await hub.load();hub.show()
 }
 function mount(){
  language(ko)
  const open=board.lines.length>0
- $('#app').innerHTML=`<header><button class="bare" id="home" ${board.running||exportJob?'disabled':''}>${icon('ArrowLeft',16)} ${t('프로젝트','Projects')}</button>
- <div class="sep"></div><button id="main" class="bare active backHome">${mark}<span class="clip">${esc(hub.current?.name||'Truth Benchmark')}</span></button>
+ $('#app').innerHTML=`<header><button class="bare" id="home" ${board.running||exportJob?'disabled':''}>${icon('ArrowLeft',16)} ${ranking?t('랭킹','Rankings'):t('프로젝트','Projects')}</button>
+ <div class="sep"></div><button id="main" class="bare active backHome">${mark}<span class="clip">${esc(ranking?t('커뮤니티 벤치','Community benchmark'):hub.current?.name||'Truth Benchmark')}</span></button>
  <button id="library" class="bare">${icon('Library')}${t('실행 기록','Library')}</button>
  <div class="tools"><button id="lang" class="bare">${icon('Globe2',16)}${ko?'EN':'한국어'}</button><div class="sep"></div>
  <button id="export" ${!open?'disabled':''}>${icon('Video')}${progress||t('영상 저장','Export video')}</button>
@@ -86,9 +123,19 @@ function mount(){
  $('#export').onclick=save
  $('#main').onclick=()=>{if(open)$('#follow').click()}
  $('#lang').onclick=()=>{language(!ko);mount()}
- hub.sync(selected(),board.mode)
+ if(!ranking)hub.sync(selected(),board.mode)
  if(open){
   board.mount();$('#params').onclick=settings
+  if(ranking){
+   for(const id of ['new','library']){
+    const button=$<HTMLButtonElement>('#'+id)
+    button.style.display='none';button.disabled=true;button.onclick=null
+   }
+   const select=$<HTMLSelectElement>('#mode')
+   select.disabled=true
+   const mixed=board.lines.some(l=>l.run.mode.need!==board.mode.need||l.run.mode.count!==board.mode.count)
+   select.selectedOptions[0].textContent=mixed?t('기록별 기준','Per run'):board.mode.kind==='quick'?t('빠른 평가','Quick'):board.mode.kind==='standard'?t('표준 평가','Standard'):modeName(board.mode)
+  }
   $('#tokensCompare').onclick=()=>compareTokens(board)
   $('#compare').onclick=()=>compareAnswers(board)
  }
@@ -113,6 +160,7 @@ async function init(){
  board=new Board(pack,[],quick)
  hub=new Hub(pack,()=>records,openRecords,()=>board.running||!!exportJob||session.starting||session.jobs.length>0)
  session=new Session(board,mount)
+ hub.onRanks=()=>communityRanks(openRankingBoard)
  board.onStop=(line,idx)=>session.stop(line,idx)
  board.onDrain=()=>session.setDrain()
  board.onLink=line=>setup(session,true,line)

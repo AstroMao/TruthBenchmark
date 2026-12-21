@@ -112,19 +112,32 @@ export async function startCommunity(){
 }
 export let pendingRecipe:any
 export function consumeRecipe(){pendingRecipe=undefined}
-export function communityRanks(){
- dialog(t('커뮤니티 랭킹','Community rankings'),'<div class="padded" id="communityRanks"></div>','rankDialog')
- void rankings($('#communityRanks'),(resource:string)=>invoke('community_read',{resource}),{
- reproduce:(r:any)=>{
- 
+type PublicRow=Omit<Attempt,'note'|'published'> & {answer?:string,points?:[number,number|null,number][]}
+type PublicProfile={name:string,quant?:string,bpw?:number,sizeBytes?:number,file?:{sha:string,bytes:number},engine?:string,hardware?:{gpu?:string}}
+export type PublishedResult={
+ record:{issue:number,user:string,header:{profile:PublicProfile,pack:string,mode:Mode,settings:Run['settings'],app:string}},
+ run:{rows:PublicRow[]}
+}
+export function publicAttempts({record,run}:PublishedResult):Attempt[]{
+ return run.rows.map(({answer,points,...row})=>{
+  const detail:Detail|null=answer===undefined?null:{text:answer,reasoning:'',points:points?.map(([at,n,len])=>[at,len,0,n])}
+  const regrade=answer&&row.status!=='limit'?async()=>{
+   const v=await invoke<{correct:boolean,note:string}>('grade_answer',{idx:row.idx,answer,pack:PACK})
+   return (v.correct?'✓ ':'✗ ')+v.note
+  }:undefined
+  return {...row,note:'',more:row,published:{mode:record.header.mode,detail,regrade}}
+ })
+}
+export function useRankingSettings(r:PublishedResult['record']){
  pendingRecipe=r
  modal().close()
  toast(t('다음 Truth 200 새 실행에 적용 · 서버와 모델을 선택하세요.','Applied to the next new Truth 200 setup. Choose your server and model.'))
- },
- regrade:async(a:any)=>{
- const v=await invoke<{correct:boolean,note:string}>('grade_answer',{idx:a.idx,answer:a.answer,pack:PACK})
- return (v.correct?'✓ ':'✗ ')+v.note
- }
+}
+export function communityRanks(openBoard:(entries:PublishedResult[],valid:()=>boolean)=>Promise<void>,previous?:HTMLElement){
+ dialog(t('커뮤니티 랭킹','Community rankings'),'<div class="padded" id="communityRanks"></div>','rankDialog')
+ if(previous){$('#communityRanks').replaceWith(previous);return}
+ void rankings($('#communityRanks'),(resource:string)=>invoke('community_read',{resource}),{
+ t,openBoard
  })
 }
 const field=(k:string,name:string,v:any='')=>'<label>'+esc(name)+'<input id="cs-'+k+'" maxlength="160" value="'+esc(v)+'"></label>'
@@ -225,7 +238,7 @@ export function communitySettings(records:Run[]){
  const models=[...new Set(records.map(r=>r.model))]
  const fields={name:t('공개 모델명','Public model name'),quant:t('주 양자화 형식','Main weight format'),bpw:'bpw',params:t('파라미터 수 · 개','Parameter count'),engine:t('엔진','Engine'),version:t('엔진 버전','Engine version'),commit:'Commit',cuda:'CUDA',kv:'KV',draft:'MTP / DFlash',context:'Context'}
  const receiptRows=keys(receipt).map(k=>read(k)).map(x=>'#'+Number(x.issue)+' · '+esc(x.name)+' · '+Math.ceil(x.size/1024)+' KiB')
- dialog(t('설정','Settings'),'<section class="stack padded cm"><div class="flow"><strong>Community Rankings</strong><label class="check"><input id="cs-enabled" type="checkbox" '+(p.enabled?'checked':'')+'>'+t('결과 자동 등록','Submit automatically')+'</label></div>'+
+ dialog(t('설정','Settings'),'<section class="stack padded cm"><div class="flow"><strong>'+t('커뮤니티 랭킹','Community rankings')+'</strong><label class="check"><input id="cs-enabled" type="checkbox" '+(p.enabled?'checked':'')+'>'+t('결과 자동 등록','Submit automatically')+'</label></div>'+
  '<small>'+t('아래에 등록한 서버·모델에서 새로 시작한 Truth 200 전체 실행만 공유합니다. GitHub 계정, 공개 설정, 문항별 측정값이 공개 Gist와 Issues에 게시됩니다. 끄면 대기 중인 등록도 취소됩니다.','Only new full Truth 200 runs on listed servers and models are eligible. Your GitHub identity, public settings and metrics appear on public Gists and Issues. Turning off cancels pending submissions.')+'</small>'+
  '<div id="cs-sharing" class="stack"><div class="flow"><button id="cs-auth">GitHub · '+esc(p.user||t('연결 확인','Check login'))+'</button><code>gh auth login -h github.com -s gist</code></div>'+
  '<label class="check"><input type="checkbox" id="cs-answer" '+(p.answers?'checked':'')+'>'+t('최종 답변과 재생 시점도 공개 · 추론 및 GPQA 답변 제외','Also publish answers and replay points · excludes reasoning and GPQA answers')+'</label>'+

@@ -3,7 +3,7 @@ import {archive, Mode, modeName, number as num, Pack, PackInfo, quick, Run, stan
 import {$,dialog,esc,icon,ko,language,mark,modal,modeHelp,t,toast} from './ui'
 import {removeProjectProfiles} from './profiles'
 import {pickProjectTokens} from './projectTokens'
-import {communitySettings,communityRanks} from './community'
+import {communitySettings} from './community'
 import {footer,aboutApp} from './about'
 import {refreshUpdates} from './updates'
 import './hub.css'
@@ -23,6 +23,7 @@ function make(name:string,mode:Mode,pack:string,runs:Run[]=[],created=Date.now()
  return {id:crypto.randomUUID(),name,ids:runs.map(r=>r.id),pack,mode,created,updated:created}
 }
 export class Hub {
+ onRanks:()=>void=()=>{}
  current?:Project
  packs:PackInfo[]=[]
  projects:Project[]=[]
@@ -184,7 +185,7 @@ export class Hub {
     <div id="rows"></div></section></main>
    <footer class="appFoot"><span>${icon('MonitorPlay',15)} Windows x64</span><span>${this.packs.length} ${t('문제집','packs')}</span>${footer()}</footer>`
   $('#hubSettings').onclick=()=>communitySettings(this.runs())
-  $('#hubRanks').onclick=communityRanks
+  $('#hubRanks').onclick=this.onRanks
   $('#aboutApp').onclick=aboutApp
   $('#updateBadge').onclick=aboutApp
   refreshUpdates()

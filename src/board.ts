@@ -24,6 +24,7 @@ export class Board{
  onStop:(line?:Line,idx?:number)=>void=()=>{}
  onLink:(line:Line)=>void=()=>{}
  onResume:()=>void=()=>{}
+ dispose(){this.pause();this.measured?.disconnect();this.panel.gen++}
  constructor(public pack:Pack,public lines:Line[],public mode:Mode){}
  get running(){return this.lines.some(l=>l.live)}
  get complete(){return this.lines.length>0&&this.lines.every(x=>doneCount(x,this.mode)===this.size)}

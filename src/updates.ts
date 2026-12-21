@@ -8,7 +8,7 @@ type Result={version:string;ok:boolean;message:string}
 type Task='check'|'download'|'install'
 const day=86_400_000,retry=1_800_000
 const pref='truth-updates-auto',lastKey='truth-updates-last',retryKey='truth-updates-retry'
-let hub:Hub|undefined,edition:Promise<boolean>|undefined
+let hub:Hub|undefined
 let enabled=false,auto=true,loaded=false,loading=false,onClose=false
 let timer=0,last=0,retryAt=0,failed='',exitError=''
 let target:Release|null=null,ready=false,failedInstall:Result|null=null,task:Task|undefined
@@ -145,8 +145,6 @@ async function initialize(){
  }
  loading=true
  try{
-  edition??=invoke<boolean>('public_build')
-  if(!await edition)return
   enabled=true
   auto=localStorage.getItem(pref)!=='off'
   last=Number(localStorage.getItem(lastKey))||0
@@ -167,7 +165,7 @@ async function initialize(){
   ready=!!target
  }catch(e){
   failed=String(e)
-  if(!enabled){edition=undefined;return}
+
  }finally{
   loading=false;loaded=enabled
   paint()

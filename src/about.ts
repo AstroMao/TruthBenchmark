@@ -4,7 +4,7 @@ import {version} from '../package.json'
 import {dialog,esc,icon,mark,t,$} from './ui'
 import {refreshUpdates} from './updates'
 
-export const footer=()=>'<button id="updateBadge" class="tiny" hidden></button><button id="aboutApp" class="tiny bare">'+esc(product.copyright)+' · v'+esc(version)+' '+icon('BookOpen',14)+'</button>'
+export const footer=()=>'<button id="updateBadge" class="tiny" hidden></button><button id="aboutApp" class="tiny bare">'+esc(product.copyright)+' · v'+esc(version)+' · '+t('업데이트','Updates')+' '+icon('BookOpen',14)+'</button>'
 
 export function aboutApp(){
  const github=product.github

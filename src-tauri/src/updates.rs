@@ -27,15 +27,15 @@ struct Installation {
 }
 impl Installation {
     fn of(app: &AppHandle) -> Res<Self> {
-        if !cfg!(target_os = "windows") || !crate::bootstrap::public(app) {
-            return Err("Public Windows build only".into());
+        if !cfg!(target_os = "windows") {
+            return Err("Windows build only".into());
         }
         let exe = std::env::current_exe().map_err(err)?;
         if exe.file_name().and_then(|x| x.to_str()) != Some("truth-benchmark.exe") {
             return Err("Unexpected installed executable name".into());
         }
         let target = exe.parent().ok_or("App folder not found")?.to_path_buf();
-        let portable = !target.join("uninstall.exe").is_file();
+        let portable = !crate::bootstrap::public(app) || !target.join("uninstall.exe").is_file();
         let slot = format!("{:x}", Sha256::digest(target.to_string_lossy().as_bytes()));
         let cache = app
             .path()
@@ -199,11 +199,25 @@ pub async fn install_update(app: AppHandle, version: String, on_exit: Option<boo
         .verified()?
         .filter(|f| f.version == version)
         .ok_or("No matching verified update")?;
-    if !ins
-        .target
-        .join("resources/bootstrap/bootstrap.py")
-        .is_file()
-    {
+    let personal = !crate::bootstrap::public(&app);
+    if personal {
+        for rel in ["pack/truth200.json.gz", "pack/truth200.sha256", "grader/python.exe",
+                    "grader/worker.py", "video/ffmpeg.exe"] {
+            if !ins.target.join("resources").join(rel).is_file() {
+                return Err(format!("Personal resources missing: {rel}"));
+            }
+        }
+        let marker=ins.target.join(".truth-personal-v1");
+        if !marker.try_exists().map_err(err)? {
+            use std::io::Write;
+            let mut f=fs::File::create_new(&marker).map_err(err)?;
+            f.write_all(b"io.bairedon.truthbench").map_err(err)?;
+            f.sync_all().map_err(err)?;
+        }
+        if fs::read(&marker).map_err(err)? != b"io.bairedon.truthbench" {
+            return Err("Invalid personal profile marker".into());
+        }
+    } else if !ins.target.join("resources/bootstrap/bootstrap.py").is_file() {
         return Err("Public installation missing".into());
     }
     // The helper is compiled into the app. No script or executable path comes from IPC.
@@ -237,6 +251,7 @@ pub async fn install_update(app: AppHandle, version: String, on_exit: Option<boo
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    if personal { cmd.arg("-Personal"); }
     if on_exit.unwrap_or(false) {
         cmd.arg("-NoLaunch");
     }

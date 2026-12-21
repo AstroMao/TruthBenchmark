@@ -34,3 +34,7 @@ curl.exe -fsSL "https://github.com/yunjingyu/TruthBenchmark/releases/latest/down
 - RSA-3072 서명키는 Windows 사용자 계정으로 DPAPI 암호화한 뒤 `%LOCALAPPDATA%\TruthBenchmarkPublisher`에 보관합니다. 키 보호 및 Windows 사용자 프로필 복구 수단을 확보하세요. 개인키를 잃으면 현재 공개키로 다음 업데이트를 배포할 수 없습니다. 이 서명은 Windows Authenticode와 별개입니다.
 - [GitHub Releases](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)에 `v1.3.3`처럼 앱 버전 앞에 v를 붙여 태그를 만드세요. 서명 빌드의 `artifacts/Truth-Benchmark-1.3.3-windows-x64` 폴더에서 EXE, 포터블 ZIP, Install.cmd, install.ps1, latest.json, SHA256SUMS, README.txt, 공개 소스 ZIP을 파일명 그대로 한 릴리스에 첨부합니다. 모든 파일을 올린 다음 최신 정식 버전으로 공개하세요. 기존 버전의 파일을 바꾸지 마세요.
 - 공개 전에 `powershell -NoProfile -File install.ps1 -VerifyRelease "%CD%"`를 배포 폴더 안에서 실행하면 네트워크와 설치 없이 서명과 두 배포 파일을 검증합니다. 서명 빌드에도 이 검사가 포함됩니다.
+
+## 개인용 업데이트 · 1.4.0
+
+프로젝트 홈 하단의 업데이트에서 확인·다운로드·재시작을 선택합니다. 개인용 1.4.0부터 공개판과 같은 서명 피드를 사용합니다. 개인용은 설치 폴더의 .truth-personal-v1 표시를 유지하고 검증된 ZIP 안의 실행 파일만 교체합니다. 기존 데이터 경로, 문제집과 로컬 채점기, 인코더 및 저장 기록은 그대로 둡니다. 이전에 업데이트 기능이 없던 개인용 빌드는 최초 한 번 직접 교체해야 합니다.

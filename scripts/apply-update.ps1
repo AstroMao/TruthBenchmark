@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory)][string]$Asset,
     [Parameter(Mandatory)][string]$Sha256,
     [Parameter(Mandatory)][string]$Version,
+    [switch]$Personal,
     [switch]$NoLaunch
 )
 
@@ -134,6 +135,12 @@ function Install-VerifiedUpdate([IO.Stream]$Stream, [string]$Root, [string]$Setu
         $bootstrap = [IO.Path]::Combine($Root, 'resources', 'bootstrap')
         if ($Portable) {
             $files = Expand-PortableUpdate $Stream $work $Root
+            if ($Personal) {
+                $marker = [IO.Path]::Combine($Root, '.truth-personal-v1')
+                Assert-OrdinaryUpdatePath $marker
+                if ([IO.File]::ReadAllText($marker) -cne 'io.bairedon.truthbench') { throw 'Missing personal profile.' }
+                if ([Diagnostics.FileVersionInfo]::GetVersionInfo($files[$appName]).ProductVersion -ne $Version) { throw 'Unexpected executable version.' }
+            }
         } else {
             foreach ($path in @($bootstrap, 'resources\THIRD-PARTY-NOTICES.txt', 'uninstall.exe')) {
                 Assert-OrdinaryUpdatePath ([IO.Path]::Combine($Root, $path))
@@ -155,7 +162,9 @@ function Install-VerifiedUpdate([IO.Stream]$Stream, [string]$Root, [string]$Setu
             $movedApp = $true
         } finally { $guard.Dispose() }
 
-        if ($Portable) {
+        if ($Personal) {
+            [IO.File]::Move($files[$appName], $app)
+        } elseif ($Portable) {
             foreach ($folder in @([IO.Path]::Combine($Root, 'resources'), $bootstrap)) {
                 if (-not [IO.Directory]::Exists($folder)) {
                     [void][IO.Directory]::CreateDirectory($folder)
@@ -230,6 +239,7 @@ try {
     $Asset = Get-LocalUpdatePath $Asset
     $extension = [IO.Path]::GetExtension($Asset)
     if ($extension -notin @('.zip', '.exe')) { throw 'Unsupported update asset.' }
+    if ($Personal -and $extension -ne '.zip') { throw 'Personal updates require a portable archive.' }
     $appPath = [IO.Path]::Combine($Target, $appName)
     if ($Asset -eq $appPath -or -not [IO.File]::Exists($appPath)) { throw 'Missing update target.' }
     $parent = $null

@@ -45,6 +45,14 @@ async fn save_video(app:tauri::AppHandle,name:String,automatic:bool)->Result<Opt
  Ok(Some(path.to_string_lossy().to_string()))
 }
 fn main(){
+ let mut context=tauri::generate_context!();
+ // A personal installation opts into this identity before its first binary-only
+ // upgrade. Ordinary public installs never use the private app data directory.
+ if std::env::current_exe().ok().and_then(|exe| exe.parent().map(|d|d.join(".truth-personal-v1")))
+    .and_then(|p|std::fs::read_to_string(p).ok()).as_deref()==Some("io.bairedon.truthbench"){
+   context.config_mut().identifier="io.bairedon.truthbench".into();
+   context.config_mut().product_name=Some("Truth Benchmark".into());
+ }
  tauri::Builder::default()
  .manage(video::VideoState::default()).manage(grade::Grader::default())
  .setup(|app|{app.manage(store::Db::open(app.handle()).map_err(std::io::Error::other)?);Ok(())})
@@ -53,5 +61,5 @@ fn main(){
     store::list_projects,store::delete_project,store::save_project,store::project_counts,store::list_runs,store::load_attempts,store::load_detail,store::save_run,store::save_attempt,store::export_record,store::import_record,
     updates::check_update,updates::download_update,updates::install_update,updates::staged_update,updates::update_result,
     component_notices,startup_options,save_video,video::encoder_status,video::prepare_encoder,video::video_start,video::video_frame,video::video_finish,video::video_cancel])
- .run(tauri::generate_context!()).expect("Truth Benchmark failed to start");
+ .run(context).expect("Truth Benchmark failed to start");
 }

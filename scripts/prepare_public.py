@@ -11,7 +11,7 @@ import hashlib
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = (
-    "README.ko.md", "assets/truth-dark.svg", "assets/truth-light.svg", "assets/truth-200.svg",
+    "src/community/arena.png", "README.ko.md", "assets/truth-dark.svg", "assets/truth-light.svg", "assets/truth-200.svg",
     "assets/comparison.png", "assets/setup.png", "assets/project.png", "assets/connect.png",
     "LICENSE", "CONTRIBUTING.md", ".github/pull_request_template.md", "SECURITY.md",
     "update-key.json", "build-release.cmd", "scripts/sign-release.ps1", "scripts/apply-update.ps1", "scripts/install.ps1.in",

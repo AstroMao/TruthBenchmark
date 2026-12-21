@@ -1,8 +1,9 @@
 import {invoke} from '@tauri-apps/api/core'
+import {listen} from '@tauri-apps/api/event'
 import {baseURL} from './profiles'
 import {version} from '../package.json'
 import type {Run,Pack,Line,Mode,Attempt,Detail} from './domain'
-import {$,t,dialog,esc,toast,modal} from './ui'
+import {$,t,icon,dialog,esc,toast,modal} from './ui'
 import {cleanSettings,PACK,sample,compress,digest,legacyAnswers,legacyReport,modelProfile} from './community/format.mjs'
 import {validate,stable,unpack} from './community/check.mjs'
 import {rankings} from './community/rank.mjs'
@@ -11,9 +12,9 @@ import './community.css'
 
 const pref='truth:community:1', job='truth:send:', receipt='truth:submitted:'
 type Profile={model:string,server:string,public:Record<string,any>}
-type Preferences={enabled:boolean,user:string,answers:boolean,profiles:Profile[]}
+type Preferences={automatic?:boolean,enabled:boolean,user:string,answers:boolean,profiles:Profile[]}
 const read=(key:string)=>JSON.parse(localStorage.getItem(key)||'null')
-const prefs=():Preferences=>read(pref)??{enabled:false,user:'',answers:false,profiles:[]}
+const prefs=():Preferences=>read(pref)??{enabled:false,user:'',answers:false,automatic:true,profiles:[]}
 const keys=(pre:string)=>Object.keys(localStorage).filter(x=>x.startsWith(pre))
 const gh=(action:string,payload:any={})=>invoke<any>('community_github',{action,payload})
 const serverKey=(url:string)=>digest(url.trim().replace(/\/+$/,''))
@@ -24,31 +25,57 @@ let epoch=0
 const clean=(v:string)=>v.length<=160&&!/[<>\\\n\r]|:\/\/|bearer |sk-|gh[pousr]_/i.test(v)
 async function reserve(id:string){
  const j=read(job+id)
- if(!j||j.gist||!prefs().enabled)return
+ if(!j||j.gist||!prefs().enabled||read(receipt+id))return
  if(await gh('account')!==j.user)throw Error('GitHub account changed')
- if(!read(job+id))return
+ if(read(job+id)?.header.nonce!==j.header.nonce||!prefs().enabled)return
  const r=await gh('begin',{data:JSON.stringify(j.header)})
  const current=read(job+id)
  if(current&&r.user===current.user)localStorage.setItem(job+id,JSON.stringify({...current,gist:r.gist,online:!current.finished&&!current.offline,msg:''}))
 }
-export async function beginCommunity(pack:Pack,line:Line,url:string,resume:boolean,mode:Mode,lanes:number){
- const c=prefs(),r=line.run
- if(!c.enabled||pack.kind!=='truth200'||pack.hash!==PACK||!r.settings||r.archive)return
- const server=await serverKey(url),profile=c.profiles.find(x=>x.model===r.model&&x.server===server)
- const key=job+r.id
- if(!profile){if(resume&&read(key))localStorage.removeItem(key);return}
- try{
- for(const f of [profile.public.file,profile.public.binary])if(f&&!(await invoke('community_unchanged',{sha:f.sha})))throw Error(t('파일 변경 · 설정에서 파일을 다시 선택하세요.','File changed. Select it again in Settings.'))
- if(resume){
- const prev=read(key)
- if(prev&&!prev.finished&&(prev.server!==server||stable(prev.header.mode)!==stable(mode)||stable(prev.header.profile)!==stable(visibleProfile(profile.public))))localStorage.removeItem(key)
- return
+const discoveries=new Map<string,Promise<{profile:Record<string,any>}>>()
+function discover(server:string,url:string,model:string,key:string){
+ const id=JSON.stringify([server,model,key])
+ let req=discoveries.get(id)
+ if(!req){
+  req=invoke<{profile:Record<string,any>}>('community_discover',{url,key,model}).finally(()=>discoveries.delete(id))
+  discoveries.set(id,req)
  }
- if(r.settings.start!==0||r.settings.end!==199)return
+ return req
+}
+export async function beginCommunity(pack:Pack,line:Line,url:string,resume:boolean,mode:Mode,lanes:number,apiKey=''){
+ const c=prefs(),r=line.run
+ if(read(receipt+r.id)||!c.enabled||pack.kind!=='truth200'||pack.hash!==PACK||!r.settings||r.archive)return
+ if(r.imported||r.settings.start!==0||r.settings.end!==199||!c.user)return
+ const ticket=epoch
+ const server=await serverKey(baseURL(url)),override=c.profiles.find(x=>x.model===r.model&&x.server===server)
+ const key=job+r.id
+ if(!override&&!c.automatic){if(resume&&read(key))localStorage.removeItem(key);return}
+ if(resume&&!read(key))return
+ try{
+ let profile
+ if(override){
+  for(const f of [override.public.file,override.public.binary])if(f&&!(await invoke('community_unchanged',{sha:f.sha})))throw Error(t('파일 변경 · 설정에서 파일을 다시 선택하세요.','File changed. Select it again in Settings.'))
+  profile=visibleProfile(override.public)
+ }else{
+  toast(t('모델·실행 장치 확인 중 · 처음에는 파일 해시 계산에 시간이 걸려요.','Detecting hardware and model. The first file hash may take a moment.'))
+  const info=await discover(server,url,r.model,apiKey)
+  profile=visibleProfile(info.profile)
+  if(profile.file&&Number.isSafeInteger(info.profile.params)&&info.profile.params>0)profile.params=info.profile.params
+  if(profile.file&&profile.params)profile.bpw=Number((8*profile.file.bytes/profile.params).toFixed(5))
+  if(!profile.name||!profile.engine)throw Error('No public model metadata')
+ }
+ if(ticket!==epoch||!prefs().enabled)return
+ if(resume){
+  const prev=read(key)
+  if(prev&&!prev.finished&&(prev.user!==c.user||prev.server!==server||stable(prev.header.mode)!==stable(mode)||stable(prev.header.profile)!==stable(profile))){
+   localStorage.removeItem(key);toast(t('실행 환경이 달라 자동 등록을 취소했습니다.','Environment changed. Automatic submission cancelled.'))
+  }
+  return
+ }
  const settings=cleanSettings(r.settings)
  if(settings.execution==='independent')Object.assign(settings,{lanes})
- const header={schema:1,app:version,grader:'truth200/'+version,nonce:crypto.randomUUID(),pack:PACK,mode,profile:visibleProfile(profile.public),settings,answers:c.answers,parent:pendingRecipe&&stable(pendingRecipe.header.settings)===stable(settings)&&stable(pendingRecipe.header.mode)===stable(mode)?pendingRecipe.issue:null}
- if(!prefs().enabled)return
+ const header={schema:1,app:version,grader:'truth200/'+version,nonce:crypto.randomUUID(),pack:PACK,mode,profile,settings,answers:c.answers,parent:pendingRecipe&&stable(pendingRecipe.header.settings)===stable(settings)&&stable(pendingRecipe.header.mode)===stable(mode)?pendingRecipe.issue:null}
+ if(ticket!==epoch||!prefs().enabled)return
  localStorage.setItem(key,JSON.stringify({user:c.user,header,server,created:Date.now(),msg:''}))
  if(!navigator.onLine){const j=read(key);localStorage.setItem(key,JSON.stringify({...j,offline:true}));return}
  await reserve(r.id)
@@ -57,7 +84,7 @@ export async function beginCommunity(pack:Pack,line:Line,url:string,resume:boole
 export function finishCommunity(line:Line){
  const id=line.run.id,j=read(job+id)
  if(!j||j.finished||!prefs().enabled)return
- if(line.items.length!==200||line.items.some(row=>row.length!==j.header.mode.count||row.some(x=>!x||!['pass','fail','limit'].includes(x.status))))return
+ if(!complete(line)||line.run.mode.count!==j.header.mode.count)return
  localStorage.setItem(job+id,JSON.stringify({...j,finished:Date.now()}))
  void transmit(id)
 }
@@ -86,7 +113,8 @@ async function transmit(id:string){
  const issue=await gh('finish',{gist:j.gist,data:encoded,sha})
  localStorage.setItem(receipt+id,JSON.stringify({issue,size,name:j.header.profile.name}))
  localStorage.removeItem(job+id)
- }catch(e){status(id,String(e))}finally{active.delete(id)}
+ toast(t('월드 랭킹 등록 접수 #','World ranking submission #')+issue)
+ }catch(e){status(id,String(e));toast(t('월드 랭킹 등록 대기 · ','Submission pending · ')+String(e))}finally{active.delete(id)}
 }
 async function retry(){
  if(!prefs().enabled)return
@@ -94,6 +122,7 @@ async function retry(){
  const j=read(k)
  if(!j)continue
  const id=k.slice(job.length)
+ if(read(receipt+id)){localStorage.removeItem(k);continue}
  if(!j.finished&&!j.gist&&!j.offline&&Date.now()-j.created<300000)continue
  if(!j.finished&&!active.has(id)){
  const rows=await invoke<Attempt[]>('load_attempts',{id}).catch(()=>[])
@@ -135,6 +164,9 @@ export function useRankingSettings(r:PublishedResult['record']){
 }
 export function communityRanks(openBoard:(entries:PublishedResult[],valid:()=>boolean)=>Promise<void>,previous?:HTMLElement){
  dialog(t('커뮤니티 랭킹','Community rankings'),'<div class="padded" id="communityRanks"></div>','rankDialog')
+ const head=$('.rankDialog .dialogHead h2')
+ head.insertAdjacentHTML('beforebegin','<div class="rkBrand"><i class="mark"><b></b><b></b><b></b></i>Truth Benchmark</div>')
+ head.insertAdjacentHTML('afterend','<strong class="rkPack">TRUTH 200</strong>')
  if(previous){$('#communityRanks').replaceWith(previous);return}
  void rankings($('#communityRanks'),(resource:string)=>invoke('community_read',{resource}),{
  t,openBoard
@@ -151,12 +183,18 @@ function legacyForm(){
  '<div class="flow"><button id="cs-oldfile">'+t('모델 파일로 확인','Read model file')+'</button><button id="cs-oldpreview">'+t('공개 내용 확인','Review submission')+'</button></div><pre id="cs-oldout" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto"></pre>'+
  '<button class="primary" id="cs-oldpost" hidden>'+t('이 기록만 공개','Publish only this run')+'</button></section></details>'
 }
-function bindLegacy(){
+function bindLegacy(selected?:Run,onSubmit?:()=>Promise<void>,expectedUser?:string){
  const el=(key:string)=>$<HTMLInputElement>('#cs-old'+key)
  const box=$<HTMLDetailsElement>('#cs-legacy'),out=el('out'),post=el('post')
  let prepared:any,parts=1,busy=false,seq=0
  const reset=()=>{seq++;prepared=null;post.hidden=true;out.textContent=''}
- el('run').onchange=()=>{el('answers').checked=false;reset()}
+ const fill=(r:Run)=>{
+  el('name').value=legacyName(r)
+  el('version').value=r.app||''
+  for(const k of ['quant','bpw','sha','bytes','block'])el(k).value=''
+  parts=1
+ }
+ el('run').onchange=()=>{el('answers').checked=false;reset();if(el('run').value)fill(runs[Number(el('run').value)])}
  box.oninput=e=>{if(e.target===el('sha')||e.target===el('bytes'))parts=1;reset()}
  let runs:Run[]=[]
  box.ontoggle=async()=>{
@@ -196,6 +234,7 @@ function bindLegacy(){
     if(include)texts.push(d.text)
    }
    const user=await gh('account')
+   if(expectedUser&&expectedUser!==user)throw Error(t('GitHub 계정이 변경됐습니다.','GitHub account changed.'))
    const output=await digest(stable(rows.map(x=>x.answerHash)))
    const index=await invoke<{records:any[]}>('community_read',{resource:'rankings'})
    const prior=index.records.find(v=>v.user===user&&v.header.legacy&&(existing?v.issue===existing.issue:v.output===output))
@@ -212,12 +251,13 @@ function bindLegacy(){
    }else{
     const app=el('version').value.trim().replace(/^v/,'')
     const name=el('name').value.trim(),quant=el('quant').value.trim(),block=el('block').value
-    if(!name||!clean(name)||!/^\d+\.\d+\.\d+$/.test(app))throw Error('Public name · version x.y.z')
+    if(!name||!clean(name)||!/^\d+\.\d+\.\d+$/.test(app))throw Error(t('공개할 모델명과 당시 앱 버전을 확인하세요.','Check the public name and original version.'))
     const sha=el('sha').value.toLowerCase().trim(),bytes=Number(el('bytes').value)
     const profile:any={name,block,quant}
     if(el('bpw').value)profile.bpw=Number(el('bpw').value)
     if(sha)profile.file={sha,bytes,parts}
     else if(el('bytes').value)profile.sizeBytes=bytes
+    if(r.settings?.execution==='independent'&&!r.settings.lanes)throw Error(t('독립 실행 수가 남아 있지 않습니다.','Independent lane count is unavailable.'))
     report=legacyReport(r,app,profile,rows)
     encoded=await compress(report)
    }
@@ -235,7 +275,8 @@ function bindLegacy(){
     for(const [i,text] of attachment.entries as [number,string][])detail.append('\n#'+(rows[i].idx+1)+' · '+(rows[i].rep+1)+'\n'+text+'\n')
     out.append(detail)
    }
-   post.textContent=prior?t('기존 기록에 답변 추가','Add answers to existing run'):t('이 기록만 공개','Publish only this run')
+   if(selected)post.classList.add('primary')
+   post.textContent=prior?t('기존 기록에 답변 추가','Add answers to existing run'):t('이 기록 등록하기','Submit this run')
    prepared={user,encoded,id:r.id,header:h,prior,extra:attachment?.data??'',count:attachment?.count??0}
    post.hidden=false
   }catch(e){out.textContent=String(e)}finally{busy=false}
@@ -261,11 +302,32 @@ function bindLegacy(){
    const {data,sha,size}=j.encoded
    const issue=await gh('finish',{gist:j.gist,data,sha,extra:j.extra})
    localStorage.setItem(receipt+j.id,JSON.stringify({issue,size,name:j.header.profile.name}))
-   reset();out.textContent='GitHub · TruthBenchmark-Results #'+issue
+   reset();out.textContent=t('월드 랭킹 등록 접수 #','World ranking submission #')+issue
+   if(selected&&box.isConnected){
+    const link=$<HTMLInputElement>('#worldAuto')
+    if(link){link.disabled=true;await onSubmit?.()}
+    box.querySelectorAll('button,input,select').forEach(x=>x.setAttribute('disabled',''))
+   }
   }catch(e){out.textContent=String(e)}finally{
    busy=false;box.inert=false;post.disabled=false
    await update(prefs().enabled)
   }
+ }
+ if(selected){
+  runs=[selected];box.open=true
+  el('run').innerHTML='<option value="0">'+esc(selected.label)+'</option>'
+  fill(selected)
+  const grid=box.querySelector('.cmGrid')!
+  const more=document.createElement('details')
+  more.innerHTML='<summary>'+t('모델 정보 보완','Edit model details')+'</summary>'
+  box.querySelector('summary')!.textContent=t('완료한 벤치 한 건','One completed run')
+  grid.before(more)
+  more.append(grid,el('file'))
+  if(!el('version').value||!el('name').value){
+   more.open=true
+   out.textContent=t('기록에 없는 모델명이나 앱 버전을 입력한 후 공개 내용을 확인하세요.','Fill in missing name or version, then review the submission.')
+  }
+  else el('preview').click()
  }
 }
 
@@ -274,20 +336,149 @@ function visibleProfile(p:Record<string,any>){
  for(const key of ['engine','version','commit','cuda','kv','draft','context','binary','hardware'])if(p[key]!=null)out[key]=p[key]
  return out
 }
+const noOffers='truth:world:no-offers'
+const shown=new Set<string>()
+const legacyName=(r:Run)=>{
+ const raw=r.model.trim()
+ if(!clean(raw)||raw.startsWith('/')||raw.includes('..')||raw.split('/').length>2||/github_pat_|[\x00-\x1f]|[\\:@]|[.](gguf|bin|basalt|safetensors)$/i.test(raw))return ''
+ const id=raw.split('/').at(-1)||''
+ return /^[\p{L}\p{N} .+_()-]{1,100}$/u.test(id)?id:''
+}
+const ready=(r:Run)=>r.pack===PACK&&!r.archive&&!r.imported&&!!r.settings&&r.mode.kind!=='archive'&&
+ (r.settings.start??0)===0&&(r.settings.end??199)===199&&!read(receipt+r.id)&&!read(job+r.id)
+function complete(line:Line){
+ return line.items.length===200&&line.items.every(row=>row.length===line.run.mode.count&&
+   Array.from(row).every(a=>a&&['pass','fail','limit'].includes(a.status)))
+}
+const promptAllowed=()=>!prefs().enabled&&!localStorage.getItem(noOffers)
+const cliNote=()=>t('GitHub CLI가 없으면 로그인할 때 자동으로 준비합니다.','If needed, GitHub CLI is prepared during sign-in.')
+async function signIn(button:HTMLButtonElement,out:HTMLElement){
+ button.disabled=true
+ out.textContent=t('GitHub 연결 확인 중…','Checking GitHub…')
+ let stop:undefined|(()=>void)
+ try{
+  stop=await listen<string>('community-login-code',({payload})=>{
+   if(!/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(payload))return
+   out.textContent=t('github.com/login/device 에 입력할 코드 ','Enter at github.com/login/device ')+payload
+  })
+  const user=await invoke<string>('community_login')
+  if(!user)throw Error(t('로그인을 확인하세요.','Check login.'))
+  out.textContent=''
+  button.textContent='GitHub · @'+user
+  return user
+ }finally{stop?.();button.disabled=false}
+}
+async function savePreferences(p:Preferences){
+ const before=prefs()
+ if(p.enabled&&!p.user)throw Error(t('먼저 GitHub에 로그인하세요.','Sign in to GitHub first.'))
+ epoch++
+ await update(p.enabled)
+ localStorage.setItem(pref,JSON.stringify(p))
+ if(!p.enabled||before.user!==p.user||before.answers&&!p.answers)
+   for(const k of keys(job))localStorage.removeItem(k)
+}
+export function offerAfterRun(lines:Line[]){
+ if(!promptAllowed()||modal().open)return
+ const runs=lines.filter(l=>ready(l.run)&&complete(l)&&!shown.has(l.run.id)).map(l=>l.run)
+ if(runs.length)offer(runs)
+}
+let askedAtRanking=false
+export async function offerOnRanking(open:()=>void){
+ if(askedAtRanking||!promptAllowed()){open();return}
+ askedAtRanking=true
+ try{
+  const [runs,counts]=await Promise.all([invoke<Run[]>('list_runs'),invoke<Record<string,{byQuestion:number[],detached?:boolean}>>('project_counts')])
+  if(modal().open)return
+  const available=runs.filter(r=>{
+   const c=counts[r.id]
+   return ready(r)&&c&&!c.detached&&c.byQuestion.length===200&&c.byQuestion.every(n=>n===r.mode.count)
+  }).sort((a,b)=>b.created-a.created)
+  if(available.length&&available.every(r=>shown.has(r.id))){open();return}
+  offer(available,open)
+ }catch{open()}
+}
+function offer(runs:Run[],next?:()=>void){
+ const has=!!runs.length
+ const title=has?t('월드 랭킹에 등록할까요?','Submit to the world rankings?'):t('월드 랭킹에 참여할까요?','Join the world rankings?')
+ dialog(title,`<section class="padded stack worldInvite">
+ <div class="worldBanner">${icon('Globe2',25)} TRUTH 200 <b>WORLD RANKINGS</b></div>
+ ${has?`<select id="worldPick" aria-label="${t('등록할 기록','Run to submit')}">${runs.map((r,i)=>'<option value="'+i+'">'+esc(r.label)+' · '+esc(new Date(r.created).toLocaleString())+'</option>').join('')}</select>`:''}
+ <p>${has?t('완료한 기록 하나를 선택하세요. GitHub 연결 후 공개할 내용을 확인할 수 있어요.','Choose one finished run. Connect GitHub to review it before publishing.'):t('GitHub를 연결하면 다음 Truth 200부터 결과를 자동 등록할 수 있어요.','Connect GitHub to submit future full Truth 200 runs automatically.')}</p>
+ <label class="check"><input type="checkbox" id="worldMute">${t('다시 묻지 않기','Don’t ask again')}</label>
+ <div class="flow"><button id="worldLater">${next?t('랭킹만 보기','Just view rankings'):t('나중에','Not now')}</button>
+ <button class="primary" id="worldGo">${t('확인','Continue')}</button></div></section>`,'small')
+ const root=$('.worldInvite')
+ const mute=()=>{if($<HTMLInputElement>('#worldMute').checked)localStorage.setItem(noOffers,'1')}
+ const leave=()=>{if(!root.isConnected)return;mute();modal().close();next?.()}
+ $('#worldLater').onclick=leave
+ $('#closeModal').onclick=leave
+ modal().oncancel=e=>{e.preventDefault();leave()}
+ $('#worldGo').onclick=()=>{
+  mute()
+  const selected=has?runs[Number($<HTMLSelectElement>('#worldPick').value)]:undefined
+  joinWorld(selected,next)
+ }
+ runs.forEach(r=>shown.add(r.id))
+}
+function joinWorld(run?:Run,next?:()=>void){
+ dialog(t('월드 랭킹 등록','World rankings'),`<section class="padded stack worldJoin cm">
+ <div class="worldBanner">${icon('Globe2',25)} TRUTH 200 <b>WORLD RANKINGS</b></div>
+ <button id="worldAuth" class="primary">${t('GitHub 연동하기','Connect GitHub')}</button>
+ <small>${cliNote()}</small><strong id="worldStatus" role="status"></strong>
+ <div id="worldReady" class="stack" hidden>
+ ${run?legacyForm():''}
+ <label class="check"><input type="checkbox" id="worldAuto" ${run?'':'checked'}>${t('다음 전체 벤치부터 자동 등록','Automatically submit future full runs')}</label>
+ <small>${scopeNote()}</small>
+ <button id="worldLink" ${run?'hidden':''}>${t('월드 랭킹 연동 켜기','Enable world rankings')}</button>
+ </div><button id="worldClose">${next?t('랭킹 보기','View rankings'):t('닫기','Close')}</button></section>`,'small')
+ const root=$('.worldJoin'),auth=$<HTMLButtonElement>('#worldAuth'),out=$('#worldStatus')
+ const done=()=>{modal().close();next?.()}
+ $('#worldClose').onclick=done
+ $('#closeModal').onclick=done
+ modal().oncancel=e=>{e.preventDefault();done()}
+ let user=''
+ async function apply(){
+  if(!root.isConnected||!user||!$<HTMLInputElement>('#worldAuto').checked)return
+  const p=prefs()
+  await savePreferences({...p,enabled:true,user,automatic:true,answers:false})
+  toast(t('다음 전체 벤치부터 자동 등록합니다.','Automatic submission is on for new full runs.'))
+ }
+ if(!run)$('#worldAuto').onchange=()=>{$<HTMLButtonElement>('#worldLink').disabled=!$<HTMLInputElement>('#worldAuto').checked}
+ $('#worldLink').onclick=async()=>{try{await apply();done()}catch(e){out.textContent=String(e)}}
+ auth.onclick=async()=>{
+  try{
+   user=await signIn(auth,out)
+   if(!root.isConnected||!modal().open)return
+   auth.disabled=true;auth.classList.remove('primary')
+   $('#worldReady').hidden=false
+   if(run)bindLegacy(run,apply,user)
+  }catch(e){out.textContent=String(e)}
+ }
+}
+function scopeNote(){
+ return t('새 Truth 200 전체 실행은 시작할 때 GitHub 계정, 모델명·용량·해시, 실행 환경과 설정을 공개하고 완료 시 문항별 측정값과 답변 해시를 등록합니다. 원격 장비 등 확인하지 못한 정보는 생략합니다.',
+ 'New full Truth 200 runs publish your GitHub account, model name, size, hashes, hardware and settings at start, then metrics and answer hashes at completion. Unavailable details are omitted.')
+}
+
 export function communitySettings(records:Run[]){
  const p=prefs()
  const models=[...new Set(records.map(r=>r.model))]
  const fields={name:t('공개 모델명','Public model name'),quant:t('주 양자화 형식','Main weight format'),bpw:'bpw',params:t('파라미터 수 · 개','Parameter count'),engine:t('엔진','Engine'),version:t('엔진 버전','Engine version'),commit:'Commit',cuda:'CUDA',kv:'KV',draft:'MTP / DFlash',context:'Context'}
  const receiptRows=keys(receipt).map(k=>read(k)).map(x=>'#'+Number(x.issue)+' · '+esc(x.name)+' · '+Math.ceil(x.size/1024)+' KiB')
- dialog(t('설정','Settings'),'<section class="stack padded cm"><div class="flow"><strong>'+t('커뮤니티 랭킹','Community rankings')+'</strong><label class="check"><input id="cs-enabled" type="checkbox" '+(p.enabled?'checked':'')+'>'+t('결과 자동 등록','Submit automatically')+'</label></div>'+
- '<small>'+t('아래에 등록한 서버·모델에서 새로 시작한 Truth 200 전체 실행만 공유합니다. GitHub 계정, 공개 설정, 문항별 측정값이 공개 Gist와 Issues에 게시됩니다. 끄면 대기 중인 등록도 취소됩니다.','Only new full Truth 200 runs on listed servers and models are eligible. Your GitHub identity, public settings and metrics appear on public Gists and Issues. Turning off cancels pending submissions.')+'</small>'+
- '<div id="cs-sharing" class="stack"><div class="flow"><button id="cs-auth">GitHub · '+esc(p.user||t('연결 확인','Check login'))+'</button><code>gh auth login -h github.com -s gist</code></div>'+
+ dialog(t('설정','Settings'),'<section class="stack padded cm"><div class="flow"><strong>'+t('월드 랭킹','World rankings')+'</strong><button id="cs-auth">GitHub · '+esc(p.user||t('로그인','Sign in'))+'</button></div>'+
+ '<small>'+cliNote()+'</small><div id="cs-login" role="status"></div>'+
+ '<label class="check"><input id="cs-enabled" type="checkbox" '+(p.enabled?'checked':'')+'>'+t('월드 랭킹 연동 · 결과 자동 등록','World rankings · auto-submit results')+'</label>'+
+ '<div id="cs-sharing" class="stack"><small>'+scopeNote()+'</small>'+
  '<label class="check"><input type="checkbox" id="cs-answer" '+(p.answers?'checked':'')+'>'+t('최종 답변과 재생 시점도 공개 · 추론 및 GPQA 답변 제외','Also publish answers and replay points · excludes reasoning and GPQA answers')+'</label>'+
+ '<details><summary>'+t('자동 감지 및 공개 정보 설정','Detection and public profile overrides')+'</summary><div class="stack">'+
+ '<label class="check"><input id="cs-auto" type="checkbox" '+((p.automatic??!p.enabled)?'checked':'')+'>'+t('공개 프로필이 없는 모델도 자동 감지 · 끄면 아래 프로필만 등록','Auto-detect unlisted models · turn off for listed profiles only')+'</label>'+
+ '<small>'+t('자동 감지 시 서버의 모델 ID에서 공개 이름을 가져옵니다. 수동 프로필이 있으면 그 정보만 사용합니다.','Detection uses the server model ID for the public name. A matching manual profile overrides detection.')+'</small>'+
  '<select id="cs-profile"><option value="-1">'+t('새 공개 프로필','New public profile')+'</option>'+p.profiles.map((x,i)=>'<option value="'+i+'">'+esc(x.public.name+' · '+x.public.engine)+'</option>').join('')+'</select>'+
  '<div class="pair">'+field('url',t('서버 주소 · 로컬 매칭용','Base URL · private match'))+field('model',t('모델 ID · 로컬 매칭용','Model ID · private match'))+'</div><datalist id="cs-models">'+models.map(m=>'<option value="'+esc(m)+'"></option>').join('')+'</datalist>'+
  '<div class="pair cmGrid">'+Object.entries(fields).map(([k,n])=>field(k,n)).join('')+blockSelect('block')+'</div>'+
  '<div class="stack">'+['file','binary','hardware'].map((k,i)=>'<div class="flow"><button id="cs-'+k+'">'+[t('모델 파일 · 분할 선택','Model files / shards'),t('엔진 파일','Engine binary'),t('이 PC 사양 선택','Select local hardware')][i]+'</button><span id="cs-'+k+'-out"></span></div>').join('')+'</div>'+
- '<div class="flow"><button id="cs-clear">'+t('선택 정보 초기화','Clear attachments')+'</button><button id="cs-profile-save">'+t('프로필 등록·갱신','Add / update profile')+'</button></div><pre id="cs-preview"></pre></div>'+
+ '<div class="flow"><button id="cs-clear">'+t('선택 정보 초기화','Clear attachments')+'</button><button id="cs-profile-save">'+t('프로필 등록·갱신','Add / update profile')+'</button></div><pre id="cs-preview"></pre></div></details></div>'+
+ '<label class="check"><input type="checkbox" id="cs-mute" '+(localStorage.getItem(noOffers)?'checked':'')+'>'+t('랭킹 등록 제안 숨기기','Hide submission invitations')+'</label>'+
  '<div id="cs-msg" role="status"></div><div class="flow"><button id="cs-retry">'+t('재전송','Retry')+'</button><button class="primary" id="cs-save">'+t('설정 저장','Save settings')+'</button></div>'+
  legacyForm()+'<details><summary>'+t('등록 기록','Submissions')+'</summary>'+[...receiptRows,...keys(job).map(k=>{const j=read(k);return esc(j.header.profile.name+' · '+(j.msg||(j.finished?'Queued':'In progress')))})].join('<br>')+'</details></section>')
  const input=(k:string)=>$<HTMLInputElement>('#cs-'+k),msg=(s:unknown)=>input('msg').textContent=String(s)
@@ -313,7 +504,8 @@ export function communitySettings(records:Run[]){
  refresh()
  }
  input('clear').onclick=()=>{for(const k of Object.keys(attachments))delete attachments[k];refresh()}
- input('auth').onclick=async()=>{try{p.user=await gh('account');input('auth').textContent='GitHub · '+p.user;msg('')}catch(e){msg(e)}}
+ const connect=async()=>{p.user=await signIn($<HTMLButtonElement>('#cs-auth'),input('login'))}
+ input('auth').onclick=async()=>{try{await connect();msg('')}catch(e){input('login').textContent=String(e)}}
  for(const k of ['file','binary','hardware'])input(k).onclick=async()=>{
  try{
  input(k).disabled=true;msg(k==='hardware'?'…':'SHA-256 …')
@@ -353,13 +545,13 @@ export function communitySettings(records:Run[]){
  }
  input('save').onclick=async()=>{
  try{
- const before=prefs()
- p.enabled=enabled.checked;p.answers=input('answer').checked
- if(p.enabled&&(!p.user||!p.profiles.length))throw Error(t('GitHub 연결과 공개 프로필 등록이 필요합니다.','Connect GitHub and add a public profile.'))
- epoch++
- await update(p.enabled)
- localStorage.setItem(pref,JSON.stringify(p))
- if(!p.enabled||before.user!==p.user||before.answers&&!p.answers)for(const k of keys(job))localStorage.removeItem(k)
+ p.enabled=enabled.checked;p.answers=p.enabled&&input('answer').checked;p.automatic=input('auto').checked
+ if(p.enabled&&!p.user)await connect()
+ if(!enabled.isConnected||!modal().open)return
+ if(p.enabled&&!p.automatic&&!p.profiles.length)throw Error(t('자동 감지를 켜거나 공개 프로필을 등록하세요.','Enable detection or add a public profile.'))
+ await savePreferences(p)
+ if(input('mute').checked)localStorage.setItem(noOffers,'1')
+ else localStorage.removeItem(noOffers)
  modal().close()
  }catch(e){msg(e)}
  }

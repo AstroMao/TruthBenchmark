@@ -12,6 +12,7 @@ use std::{
 use tauri::Manager;
 type R = Result<Value, String>;
 static ENABLED: AtomicBool = AtomicBool::new(false);
+pub fn enabled() -> bool { ENABLED.load(Ordering::SeqCst) }
 fn hidden(cmd: &mut Command) -> &mut Command {
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);
@@ -55,8 +56,7 @@ pub async fn community_unchanged(app: tauri::AppHandle, sha: String) -> Result<b
     .map_err(|_| "File check")?
 }
 fn gh(method: &str, path: &str, data: Value) -> R {
-    let exe = PathBuf::from(std::env::var_os("ProgramFiles").ok_or("Windows required")?)
-        .join("GitHub CLI/gh.exe");
+    let exe = crate::github_login::gh_path()?;
     let mut cmd = Command::new(exe);
     hidden(&mut cmd)
         .args(["api", "--hostname", "github.com", "-X", method, path])
@@ -237,13 +237,18 @@ pub async fn community_file(app: tauri::AppHandle, engine: bool) -> R {
         .app_local_data_dir()
         .map_err(|_| "Storage")?
         .join("fingerprints");
-    tauri::async_runtime::spawn_blocking(move || {
-        fs::create_dir_all(&root).map_err(|_| "Storage")?;
+    let paths = list.iter().map(|h| h.path().to_owned()).collect();
+    tauri::async_runtime::spawn_blocking(move || fingerprint(&root, paths))
+        .await.map_err(|_|"Hash failed")?
+}
+pub fn fingerprint(root: &std::path::Path, paths: Vec<PathBuf>) -> R {
+        if paths.is_empty(){return Err("No files".into())}
+        fs::create_dir_all(root).map_err(|_| "Storage")?;
         let mut parts = Vec::new();
         let mut total = 0u64;
         let mut files = Vec::new();
-        for h in list {
-            let p = h.path();
+        for path in &paths {
+            let p = path.as_path();
             let mut f = fs::File::open(p).map_err(|_| "Cannot open file")?;
             let m = f.metadata().map_err(|_| "Metadata")?;
             if !m.is_file() || m.len() == 0 {
@@ -285,9 +290,6 @@ pub async fn community_file(app: tauri::AppHandle, engine: bool) -> R {
         )
         .map_err(|_| "File index")?;
         Ok(json!({"sha":sha,"bytes":total,"parts":parts.len()}))
-    })
-    .await
-    .map_err(|_| "Hash failed")?
 }
 #[tauri::command]
 pub async fn community_hardware() -> R {

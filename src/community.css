@@ -1,1 +1,7 @@
 dialog.rankDialog{width:min(1190px,96vw)}.cm .pair.cmGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.cm .pair input{width:100%}.cm #cs-preview{font:12px/1.5 Consolas,monospace;overflow-wrap:anywhere;white-space:pre-wrap;max-height:145px;overflow:auto;color:#aebccc}.cm #cs-msg{color:#f5bf72}.cm #cs-sharing[hidden]{display:none}.cm small{line-height:1.7}.cm .flow span{font-size:12px;overflow-wrap:anywhere}.cm .flow code{font-size:12px}
+
+.worldBanner{font-weight:800;display:flex;gap:10px;align-items:center;color:#52e7c6;padding:16px 18px;background:linear-gradient(115deg,#0b3431,#13232c);border:1px solid #34655e;border-radius:12px;letter-spacing:.035em}
+.worldBanner b{color:var(--text,#eff9f7);font-size:13px}.worldInvite p{line-height:1.65;margin:0}.worldInvite .flow{justify-content:flex-end}
+.worldJoin [hidden],.cm [hidden]{display:none!important}.cm #cs-login,.cm #worldStatus{user-select:text;color:#53eaca;overflow-wrap:anywhere}
+.worldJoin select,.worldInvite select{max-width:100%}.worldJoin .pair.cmGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cm details summary{cursor:pointer}.cm details .stack{margin-top:10px}.worldJoin #cs-oldout{user-select:text}.cm input{min-width:0}

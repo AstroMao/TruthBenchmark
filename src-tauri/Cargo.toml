@@ -1,6 +1,6 @@
 [package]
 name = "truth-benchmark"
-version = "1.4.2"
+version = "1.4.3"
 license = "MIT"
 edition = "2021"
 build = "build.rs"

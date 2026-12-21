@@ -1,5 +1,5 @@
 import './style.css'
-import {startCommunity,communityRanks,publicAttempts,useRankingSettings,type PublishedResult} from './community'
+import {offerOnRanking,startCommunity,communityRanks,publicAttempts,useRankingSettings,type PublishedResult} from './community'
 import {prepareLibrary} from './bootstrap'
 import {Hub} from './hub'
 import {startUpdates} from './updates'
@@ -160,7 +160,7 @@ async function init(){
  board=new Board(pack,[],quick)
  hub=new Hub(pack,()=>records,openRecords,()=>board.running||!!exportJob||session.starting||session.jobs.length>0)
  session=new Session(board,mount)
- hub.onRanks=()=>communityRanks(openRankingBoard)
+ hub.onRanks=()=>offerOnRanking(()=>communityRanks(openRankingBoard))
  board.onStop=(line,idx)=>session.stop(line,idx)
  board.onDrain=()=>session.setDrain()
  board.onLink=line=>setup(session,true,line)

@@ -1,4 +1,5 @@
-import {beginCommunity,finishCommunity,pendingRecipe,consumeRecipe} from './community'
+import {version} from '../package.json'
+import {beginCommunity,finishCommunity,pendingRecipe,consumeRecipe,offerAfterRun} from './community'
 import { Channel,invoke } from '@tauri-apps/api/core'
 import { Board } from './board'
 import { Attempt, counted, Detail, Line, Mode, Run, Settings, group, remaining, loopbackEndpoint, quick, standard } from './domain'
@@ -85,7 +86,7 @@ export class Session{
    const {start,end,seed,execution,concurrency,settings}=c
    if(![start,end,seed,concurrency].every(Number.isSafeInteger)||start<0||end>=b.pack.items.length||end<start||seed<0||seed>4294967295||concurrency<1)
     throw Error(t('문항 범위와 동시 요청 수, 시드를 확인하세요.','Check the range, concurrent requests and seed.'))
-   const r:Run=c.run?.run??{id:crypto.randomUUID(),model:c.model,label:c.label||c.model,pack:b.pack.hash,mode,created:Date.now(),settings:{...settings,start,end,seed,execution,concurrency},endpoint:loopbackEndpoint(c.url)}
+   const r:Run=c.run?.run??{app:version,id:crypto.randomUUID(),model:c.model,label:c.label||c.model,pack:b.pack.hash,mode,created:Date.now(),settings:{...settings,start,end,seed,execution,concurrency},endpoint:loopbackEndpoint(c.url)}
    if(seen.has(r.id)||r.pack!==b.pack.hash)throw Error(t('실행 기록이 중복되거나 문제집이 다릅니다.','Duplicate run or mismatched pack.'))
    seen.add(r.id)
    const line=c.run??group(r,[],b.pack.items.length)
@@ -99,6 +100,7 @@ export class Session{
   this.starting=true
   try{
    for(const {line,connection:c} of queues){
+    if(!c.run&&c.execution==='independent')line.run.settings!.lanes=conns.filter(x=>x.url===c.url&&x.model===c.model&&x.execution==='independent').length
     if(!c.run)await invoke('save_run',{meta:line.run})
     if(c.profileId&&b.projectId){
      try{linkProfile(b.projectId,line,mode,c.profileId)}catch(e){toast(e)}
@@ -107,7 +109,7 @@ export class Session{
   }finally{this.starting=false}
   this.starting=true
   try{
-   await Promise.all(queues.map(({line,connection:c})=>beginCommunity(b.pack,line,c.url,!!c.run,mode,conns.filter(x=>x.url===c.url&&x.model===c.model&&x.execution==='independent').length)))
+   await Promise.all(queues.map(({line,connection:c})=>beginCommunity(b.pack,line,c.url,!!c.run,mode,line.run.settings?.lanes||1,c.key)))
    if(!conns[0].run&&b.pack.kind==='truth200')consumeRecipe()
   }catch(e){toast(e)}finally{this.starting=false}
   b.drain=false
@@ -131,6 +133,7 @@ export class Session{
    this.jobs=[];b.drain=false
    if(!b.pinned)b.pos=b.complete?b.pack.items.length:(b.lines[b.panel.selected]?.current??b.idx)+1
    this.update(true);this.changed()
+   offerAfterRun(newLines)
   }
  }
  async request(j:Job,a:Attempt,d:Detail){

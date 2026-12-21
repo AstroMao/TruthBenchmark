@@ -61,7 +61,7 @@ pub struct Output {
     pub more: Map<String, Value>,
 }
 
-fn client() -> Result<&'static Client, String> {
+pub(crate) fn client() -> Result<&'static Client, String> {
     static HTTP: OnceLock<Result<Client, String>> = OnceLock::new();
     HTTP.get_or_init(|| {
         Client::builder()
@@ -75,7 +75,7 @@ fn client() -> Result<&'static Client, String> {
     .map_err(Clone::clone)
 }
 
-fn endpoint(input: &str, route: &str) -> Result<Url, String> {
+pub(crate) fn endpoint(input: &str, route: &str) -> Result<Url, String> {
     let input = input.trim();
     let err = "HTTP 또는 HTTPS 서버 주소를 확인하세요.";
     let mut url = if input.contains("://") {
@@ -108,7 +108,7 @@ fn endpoint(input: &str, route: &str) -> Result<Url, String> {
     Ok(url)
 }
 
-fn auth(req: reqwest::RequestBuilder, key: &str) -> reqwest::RequestBuilder {
+pub(crate) fn auth(req: reqwest::RequestBuilder, key: &str) -> reqwest::RequestBuilder {
     if key.trim().is_empty() {
         req
     } else {

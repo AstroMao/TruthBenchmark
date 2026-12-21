@@ -534,6 +534,11 @@ fn metadata(raw: &Value, shared: bool) -> Res<Value> {
             {
                 return Err("동시 요청 수나 문항 범위가 올바르지 않습니다.".into());
             }
+            if execution=="independent" {
+                if let Some(lanes)=settings["lanes"].as_u64().filter(|v| (1..=256).contains(v)){
+                    out.insert("lanes".into(),json!(lanes));
+                }
+            }
             for key in ["execution", "concurrency", "start", "end"] {
                 out.insert(key.into(), settings[key].clone());
             }
@@ -683,6 +688,7 @@ pub async fn save_run(db: State<'_, Db>, meta: Value, app: tauri::AppHandle) -> 
         let id = text(&meta, "id")?;
         uuid(id)?;
         let mut clean = metadata(&meta, false)?;
+        clean["app"]=json!(env!("CARGO_PKG_VERSION"));
         clean["packSize"]=json!(crate::pack::count(&app,text(&meta,"pack")?)?);
         validate_schedule(&clean)?;
         clean["id"] = json!(id);

@@ -83,7 +83,12 @@ dialog.rankDialog[open]{display:flex;flex-direction:column}
 .tbRanks .rkTitle b{white-space:nowrap;font-size:1.48cqw;padding:.08em .56em;color:var(--ink);border-radius:.28em;background:linear-gradient(150deg,var(--tone),var(--light),var(--tone));box-shadow:inset 0 1px 2px white,0 2px 3px black;font-weight:900}
 .tbRanks .rkStats{color:#f7f8f8;gap:.35em .47em;font-size:clamp(12px,1.35cqw,21px);flex-wrap:wrap;text-shadow:0 2px 3px black;letter-spacing:-.015em}
 .tbRanks .rkStats span{overflow-wrap:anywhere}
-.tbRanks .rkStats span+span:before{content:'·';margin-right:.47em;font-weight:800}
+.tbRanks .rkSchedule{display:inline-block;white-space:nowrap;font:700 .94em/1.3 "Segoe UI","Malgun Gothic",sans-serif;letter-spacing:0;padding:.09em .42em;border-radius:.3em;color:#b5dfec;background:#0c3541;border:1px solid #4a8796;text-shadow:none}
+.tbRanks .rkSchedule[data-exec="parallel"]{color:#86ffe5;background:#003b32;border-color:#248e76}
+.tbRanks .rkSchedule[data-exec="independent"]{color:#e2ccff;background:#332451;border-color:#8770ac}
+.tbRanks .rkSchedule[data-exec="unknown"]{color:#c8d1d1;background:#172828;border-color:#577070}
+.tbRanks .rkRunHead .rkSchedule{margin-right:.35em}
+.tbRanks .rkStats span:not(.rkSchedule)+span:before{content:'·';margin-right:.47em;font-weight:800}
 .tbRanks .rkGauge{height:.96cqw;border-radius:2em;background:#22403e;box-shadow:inset 0 2px 5px #0008;margin-top:.32cqw}
 .tbRanks .rkGauge i{position:relative;display:block;height:100%;min-width:0;background:linear-gradient(var(--tone),var(--light) 65%,var(--tone));border-radius:inherit;box-shadow:inset 0 1px 3px white,0 0 .62cqw var(--glow)}
 .tbRanks .rkGauge i:after{content:'';position:absolute;right:0;height:100%;width:min(.72cqw,100%);border-radius:0 1em 1em 0;background:linear-gradient(90deg,transparent,#fff);box-shadow:4px 0 .6cqw var(--glow)}
@@ -198,8 +203,9 @@ dialog.rankDialog[open]{display:flex;flex-direction:column}
 .tbRanks [data-tier="line"] .rkName{grid-template-columns:28% 72%;gap:0;align-items:center}
 .tbRanks [data-tier="line"] .rkTitle{min-width:0;padding-right:.55em}
 .tbRanks [data-tier="line"] .rkTitle strong{font-size:1.29em;line-height:1.35}
-.tbRanks [data-tier="line"] .rkInline{display:grid;grid-template-columns:24% 23% 24% 29%;font-style:italic;text-align:center}
-.tbRanks [data-tier="line"] .rkInline span{padding:0 .25em;border-left:1px solid #569289;overflow:hidden;text-overflow:ellipsis}
+.tbRanks [data-tier="line"] .rkInline{display:grid;grid-template-columns:auto 1fr 1fr 1fr 1.24fr;align-items:center;font-size:.9em;font-style:italic;text-align:center;min-width:0}
+.tbRanks [data-tier="line"] .rkInline .rkSchedule{margin-right:.42em;justify-self:center}
+.tbRanks [data-tier="line"] .rkInline span:not(.rkSchedule){padding:0 .25em;border-left:1px solid #569289;overflow:hidden;text-overflow:ellipsis}
 .tbRanks [data-tier="line"] .rkAccuracy{border-left:1px solid #569289;display:block}
 .tbRanks [data-tier="line"] .rkAccuracy.compact b{font-size:.98em;letter-spacing:-.035em}
 .tbRanks [data-tier="line"] .rkGo{display:grid;grid-column:auto;grid-template-columns:minmax(0,1fr) 2.4em 2.4em 7.1em;gap:.65em;font-size:.95em;padding-right:.4em}
@@ -208,6 +214,10 @@ dialog.rankDialog[open]{display:flex;flex-direction:column}
 .tbRanks [data-tier="line"] .rkGo .rkOwner{font-size:1.03em}
 .tbRanks [data-tier="line"] .rkGo :is(.rkPick,.rkSettings) svg{width:1.45em;height:1.45em}
 .tbRanks [data-tier="line"] .rkRow:hover{background:#05302b}
+@container(max-width:1050px){
+ .tbRanks [data-tier="line"] .rkInline{grid-template-columns:auto 1fr 1fr 1.24fr}
+ .tbRanks [data-tier="line"] .rkInline span:nth-child(4){display:none}
+}
 @container(max-width:910px){
  .tbRanks [data-tier="medium"] .rkGo{gap:5px;font-size:11px}
  .tbRanks [data-tier="line"] .rkRow{font-size:11px;grid-template-columns:6% 4% minmax(0,1fr) 12% 30%}
@@ -220,7 +230,7 @@ dialog.rankDialog[open]{display:flex;flex-direction:column}
  .tbRanks [data-tier="line"] .rkPlace{grid-row:auto}
  .tbRanks [data-tier="line"] .rkRow{grid-template-columns:7% 0 minmax(0,1fr) 14% 34%}
  .tbRanks [data-tier="line"] .rkShield{visibility:hidden}
- .tbRanks [data-tier="line"] .rkInline{grid-template-columns:repeat(2,1fr)}
- .tbRanks [data-tier="line"] .rkInline span:nth-child(n+3){display:none}
- .tbRanks [data-tier="line"] .rkName{grid-template-columns:47% 53%}
+ .tbRanks [data-tier="line"] .rkInline{grid-template-columns:auto 1fr 1fr}
+ .tbRanks [data-tier="line"] .rkInline span:nth-child(n+4){display:none}
+ .tbRanks [data-tier="line"] .rkName{grid-template-columns:36% 64%}
 }

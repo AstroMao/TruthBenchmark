@@ -1,3 +1,4 @@
+import {scheduleLabel} from './community/rank.mjs'
 import {raceGridHit} from './race'
 import {boardHit, rowTarget, type Target} from './navigation'
 import {drawRace,makeTimeline,type RaceData} from './race'
@@ -40,7 +41,9 @@ export class Board{
    let j=i,c=color(x,j)
    while(colors.has(c)&&!x.run.id.startsWith('ref-')&&j<i+8)c=color(x,++j)
    colors.add(c)
-   return {name:!english&&x.run.label==='Official NVFP4'?'공식 NVFP4':x.run.label,color:c,current:x.live&&!video?(this.holdLive&&this.pinned&&this.active.some(a=>a.line===x&&a.idx===this.idx)?this.idx:x.current):undefined,mode:x.live?'live' as const:'replay' as const}
+   return {name:!english&&x.run.label==='Official NVFP4'?'공식 NVFP4':x.run.label,color:c,
+    schedule:video?undefined:scheduleLabel(x.run.settings,t),
+    current:x.live&&!video?(this.holdLive&&this.pinned&&this.active.some(a=>a.line===x&&a.idx===this.idx)?this.idx:x.current):undefined,mode:x.live?'live' as const:'replay' as const}
   })
   return {title:this.lines.every(x=>x.run.archive)?'Qwen4-35B-A3B':(new Set(this.lines.map(x=>x.run.model))).size===1?this.lines[0].run.model:english?'Model comparison':'모델 비교',lang:english?'en':'ko',models,
    questions:this.pack.items.map((q,i)=>({id:q.id,category:q.category,source:langSource(q,i,!english),title:video&&!q.custom&&q.category==='reason'?'GPQA Diamond   ·   #'+(i-99):english?q.en:q.ko,emphasis:this.mode.kind==='archive'&&[67,93,134].includes(i)})),
@@ -94,7 +97,7 @@ export class Board{
   $('#state').innerHTML=icon(run?'Radio':'History',15)+(run?t('실시간','Live'):t('저장 기록','Replay'))
   const independent=this.lines.some(l=>l.run.settings?.execution==='independent')
   $('#summary').innerHTML='<strong>'+this.lines.length+'</strong> '+(independent?t('벤치','runs'):t('모델','models'))+' &nbsp;·&nbsp; '+all.map(n=>num(n)+'/'+this.size).join(' · ')+' '+t('문항 완료','graded')
-  $('#transport').innerHTML=this.lines.map((l,i)=>'<div class="runControls"><button type="button" class="legend tiny bare" data-track="'+i+'" style="--c:'+color(l,i)+'"><i class="dot"></i>'+esc(ko&&l.run.label==='Official NVFP4'?'공식 NVFP4':l.run.label)+' &nbsp;'+(l.live?((l.concurrency??1)>1?t('동시 ','Parallel ')+this.active.filter(a=>a.line===l).length:t('실시간','Live')+' #'+((l.current??0)+1)):(l.error?t('오류','Error'):t('기록','Saved')))+(l.live?'<span class="liveRate"></span>':'')+'</button></div>').join('')+'<div class="grow"></div>'+(run?'<button class="danger" id="stop">'+icon('CircleStop',15)+t('중지','Stop')+'</button>':target?'<button id="resume">'+icon('Play',14)+t('남은 ','Resume ')+num(target)+t('회 이어서 실행',' attempts')+'</button>':'')
+  $('#transport').innerHTML=this.lines.map((l,i)=>'<div class="runControls"><button type="button" class="legend tiny bare" data-track="'+i+'" style="--c:'+color(l,i)+'"><i class="dot"></i>'+esc(ko&&l.run.label==='Official NVFP4'?'공식 NVFP4':l.run.label)+' &nbsp;'+(l.live?((l.concurrency??1)>1?t('진행 중 ','Active ')+this.active.filter(a=>a.line===l).length:t('실시간','Live')+' #'+((l.current??0)+1)):(l.error?t('오류','Error'):t('기록','Saved')))+(l.live?'<span class="liveRate"></span>':'')+'</button></div>').join('')+'<div class="grow"></div>'+(run?'<button class="danger" id="stop">'+icon('CircleStop',15)+t('중지','Stop')+'</button>':target?'<button id="resume">'+icon('Play',14)+t('남은 ','Resume ')+num(target)+t('회 이어서 실행',' attempts')+'</button>':'')
   $('#transport').querySelectorAll<HTMLButtonElement>('[data-track]').forEach(el=>el.onclick=()=>this.openTarget(rowTarget(this.lines,Number(el.dataset.track),this.idx)))
   if(run)this.lines.forEach((line,i)=>{
    if(!line.live||(line.concurrency??1)<2)return

@@ -1,3 +1,4 @@
+import {scheduleLabel} from './community/rank.mjs'
 import {LiveMetrics} from './metrics'
 import {invoke} from '@tauri-apps/api/core'
 import {Attempt,color,counted,Detail,langSource,Line,Mode,number as num,Pack,score} from './domain'
@@ -61,6 +62,7 @@ export class Inspector {
    const pf=median('prefill_tps')
    const colorCode=color(x,i)
    return `<section class="box" style="--c:${colorCode}"><div class="sectionHead"><span class="name" style="color:var(--c)">${esc(label(x))}</span><small>${num(bucket.length)}${t('건',' runs')}</small></div>${d!=null?'<div class="bigNum">'+num(d,1)+'<small>tok/s · '+t('디코드','Decode')+'</small></div><div class="meter"><b style="width:'+d/max*100+'%"></b></div>':''}
+   ${row(t('요청 방식','Request schedule'),scheduleLabel(x.run.settings,t))}
    ${row(t('생성 토큰 합계','Generated tokens'),tk.length?num(tk.reduce((s,a)=>s+a.tokens!,0)):'—')}
    ${row(t('정답 · 오답 · 한도','Correct · Wrong · Limit'),['pass','fail','limit'].map(k=>bucket.filter(a=>a.status===k).length).join(' / '))}
    ${row(t('프리필 중앙값','Median prefill'),pf==null?'—':num(pf,1)+' tok/s')}

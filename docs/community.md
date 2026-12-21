@@ -4,6 +4,8 @@
 
 You can browse rankings without signing in. Select **Just view rankings** to skip the invitation. After a full run, **Continue → Connect GitHub → Submit this run** publishes only the result you review. An optional checkbox enrolls future runs. Earlier runs use the existing historical format and never report your current PC as their hardware.
 
+**Request schedule** appears on the board, in saved runs and on the leaderboard. **Single** sends one question at a time. **Parallel ×4** allows up to four questions from the same run at once. **Independent ×3** starts three separate runs. The active count can fall as the queue drains. Each schedule has its own ranking group and filter. The number of attempts per question is a separate setting.
+
 1. For automatic submissions open **Projects → Settings → GitHub → World rankings** and save. If necessary the app downloads a checksum-pinned portable GitHub CLI and opens GitHub device sign-in. Only enter the code on github.com/login/device. An existing authorized CLI account is reused.
 2. A new full Truth 200 run uses the server model identifier for its public name. When available, the app reads engine settings, primary weight format and actual model files from a matching local server, and matches its GPU to the serving process. A matched manual profile overrides detection. Older opt-ins stay restricted to listed profiles. Metadata that is unavailable, including remote hardware, is not inferred from the client PC.
 3. The first file check can take time. The app caches SHA-256 by path, size and modification time. For shards, it hashes the sorted newline-separated digests. File size is the sum of bytes. File bpw includes headers.

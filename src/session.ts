@@ -1,5 +1,5 @@
 import {version} from '../package.json'
-import {beginCommunity,finishCommunity,pendingRecipe,consumeRecipe,offerAfterRun} from './community'
+import {pendingCommunityRun,beginCommunity,finishCommunity,pendingRecipe,consumeRecipe,offerAfterRun} from './community'
 import { Channel,invoke } from '@tauri-apps/api/core'
 import { Board } from './board'
 import { Attempt, counted, Detail, Line, Mode, Run, Settings, group, remaining, loopbackEndpoint, quick, standard } from './domain'
@@ -496,7 +496,9 @@ export function setup(session:Session,resume:boolean,focus?:Line){
    }
    el.classList.toggle('rangeDone',resume&&!subtotal)
    el.querySelectorAll<HTMLInputElement|HTMLButtonElement|HTMLSelectElement>('input:not(.enabled),button,select').forEach(field=>{
-    field.disabled=skip||!!field.closest('.execution [hidden],.inference [hidden]')||!!(resume&&!subtotal&&!field.closest('.execution'))
+    const hold=resume&&field.matches('.preset,.slots')&&pendingCommunityRun(pending[i].run.id)
+    if(hold)field.title=t('랭킹 등록 중인 기록은 처음 요청 방식을 유지합니다.','An enrolled run keeps its original request schedule.')
+    field.disabled=hold||skip||!!field.closest('.execution [hidden],.inference [hidden]')||!!(resume&&!subtotal&&!field.closest('.execution'))
    })
    return sum+(skip?0:subtotal)
   },0)

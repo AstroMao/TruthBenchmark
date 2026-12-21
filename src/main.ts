@@ -1,3 +1,4 @@
+import {scheduleLabel} from './community/rank.mjs'
 import './style.css'
 import {offerOnRanking,startCommunity,communityRanks,publicAttempts,useRankingSettings,type PublishedResult} from './community'
 import {prepareLibrary} from './bootstrap'
@@ -56,7 +57,7 @@ async function library(){
  board.pause()
  await list();records=records.filter(r=>r.pack===pack.hash)
  dialog(t('실행 기록','Run library'),`<section class="stack padded history"><div class="flow"><p class="note">${t('선택한 기록이 같은 문항 순서로 재생됩니다.','Selected runs play back in question order.')}</p><button id="import" class="tiny">${icon('Upload',14)} .truth ${t('불러오기','Import')}</button></div>
- ${records.map((r,i)=>`<div class="box row"><label class="check grow"><input type="checkbox" value="${i}" ${selected().includes(r.id)?'checked':''}><span class="grow"><strong>${esc(r.label)}</strong><br>${esc(modeName(r.mode))} &nbsp; · &nbsp; ${new Date(r.created).toLocaleString(ko?'ko-KR':'en-US')}<br>${esc(r.model)}${r.archive?' · '+t('기존 집계','Historical'):''}</span></label><button class="icon share" data-row="${i}" title="${t('원문 없이 공유 기록 저장','Share without original text')}">${icon('Download')}</button></div>`).join('')||'<p>'+t('저장된 기록이 없습니다.','No saved runs.')+'</p>'}
+ ${records.map((r,i)=>`<div class="box row"><label class="check grow"><input type="checkbox" value="${i}" ${selected().includes(r.id)?'checked':''}><span class="grow"><strong>${esc(r.label)}</strong><br>${esc(modeName(r.mode))} · ${esc(scheduleLabel(r.settings,t))} &nbsp; · &nbsp; ${new Date(r.created).toLocaleString(ko?'ko-KR':'en-US')}<br>${esc(r.model)}${r.archive?' · '+t('기존 집계','Historical'):''}</span></label><button class="icon share" data-row="${i}" title="${t('원문 없이 공유 기록 저장','Share without original text')}">${icon('Download')}</button></div>`).join('')||'<p>'+t('저장된 기록이 없습니다.','No saved runs.')+'</p>'}
  <div class="flow"><button class="bare" id="clear">${t('선택 해제','Clear selection')}</button><button class="primary" id="open">${icon('Layers')}${t('선택한 기록 비교','Compare selection')}</button></div><div id="libStatus" class="hint"></div></section>`)
  const status=$('#libStatus')
  $('#clear').onclick=()=>document.querySelectorAll<HTMLInputElement>('.history input').forEach(x=>x.checked=false)
@@ -88,7 +89,7 @@ function inferenceSummary(run:Run){
 }
 function settings(){
  dialog(t('실행 설정','Run settings'),`<div class="padded stack"><div class="flow"><h3>${esc(pack.name)} · ${esc(modeName(board.mode))}</h3>${ranking||board.running||exportJob?'':'<button class="tiny" id="setInference">'+icon('Settings2',15)+t('새 벤치 추론 설정','New run settings')+'</button>'}</div>
- ${board.lines.map((l,i)=>`<div class="box"><div class="sectionHead">${esc(l.run.label)} <small>${esc(modeName(l.run.mode))}</small></div><p class="note">${esc(l.run.model)}</p>
+ ${board.lines.map((l,i)=>`<div class="box"><div class="sectionHead">${esc(l.run.label)} <small>${esc(modeName(l.run.mode))} · ${esc(scheduleLabel(l.run.settings,t))}</small></div><p class="note">${esc(l.run.model)}</p>
  ${inferenceSummary(l.run)}${rankInfo(i)}
  ${l.error?'<p class="errorMsg">'+esc(l.error)+'</p>':''}</div>`).join('')}
  <p class="hint">${t('문제팩','Question pack')} · ${esc(pack.hash.slice(0,16))} · ${pack.items.length}${t('문항',' questions')}</p></div>`)

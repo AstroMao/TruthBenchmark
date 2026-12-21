@@ -51,10 +51,25 @@ function treeOf(rows){
  }
  return root
 }
+// Simultaneous requests or independent runs, separate from repetitions per question.
+function scheduleKey(s){
+ const {execution,concurrency:n,lanes}=s||{}
+ if(execution==='independent')return Number.isSafeInteger(lanes)&&lanes>0?'independent:'+lanes:'unknown'
+ if(execution==='parallel'&&Number.isSafeInteger(n)&&n>1)return 'parallel:'+n
+ if((execution==='serial'||execution==='parallel')&&n===1)return 'serial'
+ return 'unknown'
+}
+export function scheduleLabel(s,t){
+ const [kind,n]=scheduleKey(s).split(':')
+ if(kind==='independent')return t('독립','Independent')+' ×'+n
+ if(kind==='parallel')return t('다중','Parallel')+' ×'+n
+ if(kind==='serial')return t('단일 요청','Single')
+ return t('방식 미기록','Not recorded')
+}
 function summarize(rows,individual){
  const key=r=>{
   const {profile:p,mode,legacy,app,grader}=r.header
-  return individual?r.issue:stable([lineage(p).map(norm),p.block,mode,legacy?'legacy/'+app:grader])
+  return individual?r.issue:stable([lineage(p).map(norm),p.block,mode,scheduleKey(r.header.settings),legacy?'legacy/'+app:grader])
  }
  return [...Map.groupBy(rows,key).values()].map(group=>{
   const sum=k=>group.reduce((n,r)=>n+r[k],0)
@@ -96,6 +111,13 @@ export async function rankings(host,read,actions={}){
  const compareIcon=icon('M3 3h13v13H3zM8 16v5h13V8h-5')
  const bench=t('벤치 보기','View bench')+' '+icon('M5 19 18 6M7 6h11v11')
  const settingsLabel=t('실행 설정','Settings')
+ const schedule=s=>scheduleLabel(s,t)
+ const scheduleTag=s=>{
+  const kind=scheduleKey(s).split(':')[0]
+  const label=schedule(s)
+  const title=kind==='independent'?t('동시 실행한 독립 벤치 수','Independent runs in parallel'):kind==='parallel'?t('동시 문항 수 설정','Concurrent question setting'):t('요청 방식','Request schedule')
+  return '<span class="rkSchedule" data-exec="'+kind+'" title="'+esc(title+' · '+label)+'">'+esc(label)+'</span>'
+ }
  const pick=t('모델 선택','Models')
  const tabs=['accuracy','decode','prefill','tokens','size']
  host.innerHTML=`<section class="rkContent">
@@ -111,6 +133,7 @@ export async function rankings(host,read,actions={}){
  <div id="rkFilters" hidden>
  <div class="rkTools">
  ${filter('filterMode',t('전체 평가 모드','All modes'),unique(r=>mode(r.header)))}
+ ${filter('filterSchedule',t('전체 요청 방식','All schedules'),unique(r=>schedule(r.header.settings)))}
  ${filter('filterGPU',t('전체 GPU','All GPUs'),unique(r=>r.header.profile.hardware?.gpu))}
  ${filter('filterEngine',t('전체 엔진','All engines'),unique(r=>r.header.profile.engine))}
  ${filter('filterLevel',t('전체 등록 유형','All ranked'),Object.entries(levels).map(option).join(''))}
@@ -172,7 +195,7 @@ export async function rankings(host,read,actions={}){
   const bpw=Number.isFinite(p.bpw)?p.bpw.toFixed(2)+' bpw':'—'
   const fields=[p.quant,bpw,metric(r,'size'),metric(r,'decode')]
   if(k==='size'||k==='decode')fields[k==='size'?2:3]=pct(r.accuracy)
-  return '<div class="rkInline">'+fields.map(x=>'<span title="'+esc(x||'—')+'">'+esc(x||'—')+'</span>').join('')+'</div>'
+  return '<div class="rkInline">'+scheduleTag(r.header.settings)+fields.map(x=>'<span title="'+esc(x||'—')+'">'+esc(x||'—')+'</span>').join('')+'</div>'
  }
  function metric(r,k){
   const n=value(r,k)
@@ -203,8 +226,8 @@ export async function rankings(host,read,actions={}){
    const p=r.header.profile
    const gb=Number(size(p).toFixed(2))
    if(invalid||((min.value||max.value)&&!(gb>=lo&&gb<=hi)))return false
-   const text=norm([model(p),p.family,p.engine,p.hardware?.gpu,p.file?.sha,r.user].join(' '))
-   return (level==='review'?r.flags.length:!r.flags.length&&(!level||badges.get(r.key)===level))&&words.every(w=>text.includes(w))&&match('#filterMode',mode(r.header))&&match('#filterGPU',p.hardware?.gpu)&&match('#filterEngine',p.engine)
+   const text=norm([model(p),p.family,p.engine,p.hardware?.gpu,p.file?.sha,r.user,schedule(r.header.settings)].join(' '))
+   return (level==='review'?r.flags.length:!r.flags.length&&(!level||badges.get(r.key)===level))&&words.every(w=>text.includes(w))&&match('#filterMode',mode(r.header))&&match('#filterSchedule',schedule(r.header.settings))&&match('#filterGPU',p.hardware?.gpu)&&match('#filterEngine',p.engine)
   })
   const individual=selected!==root&&!selected.children.size
   const high=descending
@@ -236,7 +259,7 @@ export async function rankings(host,read,actions={}){
     <b class="rkPlace" data-length="${String(place).length}">${place?'#'+place:'—'}</b>
     <div class="rkShield" aria-hidden="true">${emblem(p)}</div>
     <div class="rkName"><div class="rkTitle"><strong title="${esc(model(p))}">${esc(p.name)}</strong>${!line&&Number.isFinite(p.bpw)?'<b>'+p.bpw.toFixed(2)+' bpw</b>':''}</div>
-    ${line?flatStats(p,r,k):`<div class="rkStats">${info.map(x=>'<span>'+esc(x)+'</span>').join('')}</div>
+    ${line?flatStats(p,r,k):`<div class="rkStats">${scheduleTag(r.header.settings)}${info.map(x=>'<span>'+esc(x)+'</span>').join('')}</div>
     <div class="rkGauge"><i style="width:${fraction||0}%"></i></div>`}</div>
     <div class="rkAccuracy${small?' compact':''}" aria-label="${esc(col[k]+' '+score)}" title="${esc(col[k]+' · '+score+' · '+counts(r))}"><b>${esc(score)}</b>${line?'':'<span>'+esc(caption)+'</span>'}</div>
     <div class="rkGo">
@@ -273,9 +296,9 @@ export async function rankings(host,read,actions={}){
    const entries=[]
    for(const group of groups)for(const r of group.group){
     entries.push(await load(r))
-    if(id!==serial||!host.isConnected||!host.closest('dialog')?.open)return
+    if(id!==serial||!host.isConnected||(host.closest('dialog')&&!host.closest('dialog').open))return
    }
-   await actions.openBoard(entries,()=>id===serial&&!!host.closest('dialog')?.open)
+   await actions.openBoard(entries,()=>id===serial&&(!host.closest('dialog')||host.closest('dialog').open))
    panel.textContent=''
   }catch(e){
    if(id===serial)panel.textContent=t('기록을 열지 못했습니다. ','Could not open the run. ')+String(e)
@@ -284,16 +307,15 @@ export async function rankings(host,read,actions={}){
  const byIssue=new Map(records.map(r=>[r.issue,r]))
  const byUser=Map.groupBy(records,r=>r.uid??norm(r.user))
  function publicSettings(r){
-  const {header:h}=r,{profile:p,settings:s}=h,hw=p.hardware||{},x=s.extra||{}
+  const {header:h}=r,p=h.profile,s=h.settings||{},hw=p.hardware||{},x=s.extra||{}
   const missing=t('미기록','Not recorded')
   const yes=b=>b==null?null:b?t('켜짐','On'):t('꺼짐','Off')
-  const execution={parallel:t('병렬','Parallel'),serial:t('순차','Serial'),independent:t('독립','Independent')}
   const block=(name,pairs)=>'<section><h4>'+name+'</h4><dl>'+pairs.filter(([,v])=>v!=null&&v!=='').map(([label,v])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(v)+'</dd></div>').join('')+'</dl></section>'
   return '<div class="rkFacts">'+
    block(t('벤치마크','Benchmark'),[
     [t('평가 모드','Mode'),mode(h)],[t('앱 버전','Version'),legacy(h)||'v'+h.app],
-    [t('실행','Execution'),execution[s.execution]],[t('동시 요청','Concurrency'),s.concurrency],
-    [t('독립 실행','Lanes'),s.lanes],[t('토큰 한도','Max tokens'),fmt(x.max_completion_tokens??s.max_tokens,0)],
+    [t('요청 방식','Request schedule'),schedule(s)],
+    [t('토큰 한도','Max tokens'),fmt(x.max_completion_tokens??s.max_tokens,0)],
     [t('시작 시드','Base seed'),x.seed===false||x.seed===null?t('미전송','Not sent'):s.seed]
    ])+block(t('샘플링','Sampling'),[
     [t('온도','Temperature'),s.temperature],['Top P',s.top_p],['Top K',x.top_k],['Min P',x.min_p],
@@ -311,7 +333,7 @@ export async function rankings(host,read,actions={}){
   const p=r.header.profile
   return `<div class="rkRun" data-issue="${r.issue}">
    <div class="rkRunHead"><div><strong>${esc(model(p))}</strong>
-   <small>#${r.issue} · ${esc(mode(r.header))} · ${esc([p.hardware?.gpu,p.engine].filter(Boolean).join(' · ')||'v'+r.header.app)}</small></div>
+   <small>${scheduleTag(r.header.settings)} #${r.issue} · ${esc(mode(r.header))} · ${esc([p.hardware?.gpu,p.engine].filter(Boolean).join(' · ')||'v'+r.header.app)}</small></div>
    <div><strong>${pct(r.accuracy)}</strong> <small>${r.correct} / 200</small></div>
    <div>${esc(metric(r,'decode')||'—')}<small>${esc(metric(r,'tokens')||'—')}</small></div>
    <button class="rkConfig" aria-expanded="${expanded}">${settingsLabel}${down}</button>

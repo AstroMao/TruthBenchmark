@@ -42,6 +42,11 @@ function discover(server:string,url:string,model:string,key:string){
  }
  return req
 }
+export function pendingCommunityRun(id:string){
+ const entry=read(job+id)
+ return !!entry&&!entry.finished&&prefs().enabled
+}
+
 export async function beginCommunity(pack:Pack,line:Line,url:string,resume:boolean,mode:Mode,lanes:number,apiKey=''){
  const c=prefs(),r=line.run
  if(read(receipt+r.id)||!c.enabled||pack.kind!=='truth200'||pack.hash!==PACK||!r.settings||r.archive)return

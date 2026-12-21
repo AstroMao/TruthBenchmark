@@ -4,7 +4,7 @@ export type RaceResult = { tokens: number | null; status: RaceStatus }
 export type RaceData = {
   title: string
   lang: 'ko' | 'en'
-  models: { name: string; color: string; current?: number }[]
+  models: { name: string; color: string; current?: number; schedule?: string }[]
   questions: { id: string; title: string; category: string; source: string; emphasis?: boolean }[]
   results: RaceResult[][]
   liveIndex?: number
@@ -284,11 +284,18 @@ export function drawRace(canvas: HTMLCanvasElement, data: RaceData, position: nu
       else dot(x, y + 19 * scale, 7.6 * scale, '#424952')
     }
     const x = 327, w = 721, len = w * sum / cap, before = w * (sum - delta) / cap
-    txt(x, y - 16 * scale, numberText(rows[m]), 29 * size, 710, fg, 'left', 420)
-    if (model.current != null) txt(720, y - 16 * scale, t('실시간 ', 'Live ') + '#' + String(model.current + 1).padStart(3, '0'), 18 * size, 660, color, 'center', 180)
+    const baseline = y - 16 * scale
+    txt(x, baseline, numberText(rows[m]), 29 * size, 710, fg, 'left', model.schedule ? 210 : 420)
+    if (model.schedule) {
+      // The configured schedule stays fixed as the number of active requests falls.
+      const center = 636, width = 174 * size
+      rect(center - width / 2, baseline - 15 * scale, width, 30 * scale, '#303740', 8 * scale, '#45515e')
+      txt(center, baseline, model.schedule, 18 * size, 660, fg, 'center', width - 16 * size)
+    }
+    if (model.current != null) txt(model.schedule ? 808 : 720, baseline, t('실시간 ', 'Live ') + '#' + String(model.current + 1).padStart(3, '0'), 18 * size, 660, color, 'center', 140)
     if (!summary && !first) {
       const extra = available(current) ? '+' + fmt.format(delta) : '—'
-      txt(1048, y - 16 * scale, extra, 23 * size, 680, color, 'right', 264)
+      txt(1048, y - 16 * scale, extra, 23 * size, 680, color, 'right', model.schedule && model.current != null ? 158 : 264)
     } else if (summary) txt(1048, y - 16 * scale, t('토큰', 'tokens'), 16 * size, 550, dim, 'right')
     rect(x, y + 12 * scale, w, 17 * scale, '#414851', 6 * scale)
     if (len > 0) {

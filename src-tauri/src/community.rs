@@ -89,6 +89,18 @@ fn gh(method: &str, path: &str, data: Value) -> R {
     }
     serde_json::from_slice(&output.stdout).map_err(|_| "Invalid GitHub response".into())
 }
+fn answer_files(extra: &str) -> Result<serde_json::Map<String, Value>, String> {
+    if extra.is_empty() || extra.len() > 9_000_000 || !extra.is_ascii() {
+        return Err("Invalid answer attachment".into());
+    }
+    let mut files=serde_json::Map::new();
+    for (i,chunk) in extra.as_bytes().chunks(750000).enumerate() {
+        files.insert(format!("answers-{i:02}.txt"), json!({"content":std::str::from_utf8(chunk).map_err(|e| e.to_string())?}));
+    }
+    files.insert("answers.sha256".into(),json!({"content":format!("{:x}",Sha256::digest(extra.as_bytes()))}));
+    Ok(files)
+}
+
 fn hex(s: &str, len: usize) -> bool {
     s.len() == len && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
@@ -104,6 +116,7 @@ pub async fn community_github(action: String, payload: Value) -> R {
  let id=payload["gist"].as_str().unwrap_or("");
  let sha=payload["sha"].as_str().unwrap_or("");
  let data=payload["data"].as_str().unwrap_or("");
+ let extra=payload["extra"].as_str().unwrap_or("");
  match action.as_str(){
  "begin" if data.len()<8192=>{
  let header:Value=serde_json::from_str(data).map_err(|_|"Invalid header")?;
@@ -111,8 +124,35 @@ pub async fn community_github(action: String, payload: Value) -> R {
  let r=gh("POST","gists",json!({"public":true,"description":"Truth Benchmark · session","files":{"start.json":{"content":data}}}))?;
  Ok(json!({"gist":r["id"],"user":r["owner"]["login"]}))
  },
+ "append_answers" if hex(id,32)&&hex(sha,64)=>{
+    let n=payload["issue"].as_u64().ok_or("Missing issue")?;
+    let path=format!("repos/yunjingyu/TruthBenchmark-Results/issues/{n}");
+    let issue=gh("GET",&path,Value::Null)?;
+    let reference:Value=serde_json::from_str(issue["body"].as_str().ok_or("Missing reference")?).map_err(|e| e.to_string())?;
+    let me=gh("GET","user",Value::Null)?;
+    if issue["state"]!="open" || issue["title"]!=format!("Run {id}") || me["id"].is_null() ||
+        me["id"]!=issue["user"]["id"] || reference["gist"]!=id || reference["sha"]!=sha ||
+        reference["rev"]!=payload["rev"] {return Err("Submission changed".into())}
+    let gist=gh("GET",&format!("gists/{id}"),Value::Null)?;
+    let header:Value=serde_json::from_str(gist["files"]["start.json"]["content"].as_str().ok_or("Missing header")?).map_err(|e| e.to_string())?;
+    if gist["public"]!=true || gist["owner"]["id"]!=me["id"] || header["legacy"]!=true ||
+        header["pack"]!="12993ba9c675d81cc15a88d91929643b6ba5aabfd8d36a09722a7da14ba95c02" {return Err("Not an owned legacy submission".into())}
+    let files=answer_files(extra)?;
+    if !ENABLED.load(Ordering::SeqCst){return Err("Upload paused".into())}
+    // A retry after a failed issue edit may reuse the identical attachment.
+    let latest=if gist["history"][0]["version"]==reference["rev"] {
+        gh("PATCH",&format!("gists/{id}"),json!({"files":files}))?
+    }else if gist["files"]["answers.sha256"]["content"]==files["answers.sha256"]["content"] {
+        gist
+    }else{return Err("Gist changed".into())};
+    let latest=if latest["history"][0]["version"].is_string(){latest}else{gh("GET",&format!("gists/{id}"),Value::Null)?};
+    let rev=latest["history"][0]["version"].as_str().ok_or("Missing revision")?;
+    if !hex(rev,40){return Err("Invalid revision".into())}
+    gh("PATCH",&path,json!({"body":json!({"gist":id,"sha":sha,"rev":rev}).to_string()}))?;
+    Ok(json!(n))
+ },
  "finish" if hex(id,32)&&hex(sha,64)&&data.len()<=9_000_000&&format!("{:x}",Sha256::digest(data.as_bytes()))==sha=>{
- let mut files=serde_json::Map::new();
+ let mut files=if extra.is_empty(){serde_json::Map::new()}else{answer_files(extra)?};
  if !data.is_ascii(){return Err("Encoding error".into())}
  for (i,b) in data.as_bytes().chunks(750000).enumerate(){
  files.insert(format!("run-{i:02}.txt"),json!({"content":std::str::from_utf8(b).unwrap()}));

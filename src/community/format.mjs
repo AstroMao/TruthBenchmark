@@ -37,12 +37,28 @@ export function metrics(a){
  }
  return row
 }
+export function shareable(idx,text){
+ return (idx<100||idx>=150)&&typeof text==='string'&&!/<\/?(?:think|analysis|reasoning)|\[\/?THINK\]|<\|(?:channel|analysis)\|>/i.test(text)
+}
+// Keep the pinned hash-only run readable by earlier clients. Only final text and
+// its row position belong in the optional attachment, never the detail object.
+export async function legacyAnswers(rows,texts){
+ if(texts.length!==rows.length)throw Error('Incomplete answer set')
+ const entries=[]
+ for(let i=0;i<rows.length;i++){
+  const text=texts[i],r=rows[i]
+  if(typeof text!=='string'||await digest(text)!==r.answerHash)throw Error('Answer mismatch #'+(r.idx+1))
+  if(text.trim()&&shareable(r.idx,text))entries.push([i,text])
+ }
+ if(!entries.length)throw Error('No shareable answers')
+ return {...await compress(entries),count:entries.length,entries}
+}
 export async function sample(a,d,publish){
  if(!d||typeof d.text!=='string'||!['pass','fail','limit'].includes(a.status))throw Error('Incomplete answer')
  const row=metrics(a)
  row.answerHash=await digest(d.text)
  // GPQA answers may echo non-public items. Never publish those or streamed reasoning.
- const text=publish&&!(a.idx>=100&&a.idx<150)&&!/<\/?(?:think|analysis|reasoning)\b|\[THINK\]/i.test(d.text)
+ const text=publish&&shareable(a.idx,d.text)
  if(text)row.answer=d.text
  const pts=[],p=d.points||[]
  let ms=-500,n=0,len=0

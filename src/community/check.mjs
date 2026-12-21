@@ -1,4 +1,4 @@
-import {PACK,digest,cleanSettings,modelProfile} from './format.mjs'
+import {PACK,shareable,digest,cleanSettings,modelProfile} from './format.mjs'
 const assert=(ok,msg='Invalid run')=>{if(!ok)throw Error(msg)}
 const num=x=>Number.isFinite(x)&&x>=0&&x<=Number.MAX_SAFE_INTEGER
 const int=x=>num(x)&&Number.isSafeInteger(x)
@@ -6,10 +6,30 @@ const hex=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x)
 const label=x=>typeof x==='string'&&x.length<=160&&!/[\x00-\x1f<>\\\u202a-\u202e\u2066-\u2069]/.test(x)
 const keys=(o,set)=>assert(o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).every(k=>set.includes(k)),'Unexpected fields')
 export function stable(o){return JSON.stringify(o,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v)}
+const attached=new WeakSet()
 export async function unpack(files,sha){
- const parts=Object.keys(files).filter(k=>/^run-\d\d\.txt$/.test(k)).sort()
+ const run=await unpackParts(files,sha,'run')
+ if(!files['answers.sha256'])return run
+ assert(run.header.legacy===true&&run.header.answers===false,'Unexpected answers')
+ const entries=await unpackParts(files,files['answers.sha256'].content,'answers')
+ assert(Array.isArray(entries)&&entries.length>0&&entries.length<=run.rows.length)
+ let last=-1
+ for(const item of entries){
+  assert(Array.isArray(item)&&item.length===2)
+  const [i,text]=item
+  assert(int(i)&&i>last&&i<run.rows.length,'Bad answer index')
+  const row=run.rows[i]
+  assert(!('answer' in row)&&shareable(row.idx,text)&&text.trim()&&await digest(text)===row.answerHash,'Answer mismatch')
+  row.answer=text
+  attached.add(row)
+  last=i
+ }
+ return run
+}
+async function unpackParts(files,sha,prefix){
+ const parts=Object.keys(files).filter(k=>k.startsWith(prefix+'-')&&/^\d\d\.txt$/.test(k.slice(prefix.length+1))).sort()
  assert(parts.length&&parts.length<=12)
- const data=parts.map((k,i)=>{assert(Number(k.slice(4,6))===i&&!files[k].truncated);return files[k].content}).join('')
+ const data=parts.map((k,i)=>{assert(Number(k.slice(prefix.length+1,-4))===i&&!files[k].truncated);return files[k].content}).join('')
  assert(data.length<=9000000&&hex(sha)&&await digest(data)===sha,'Digest mismatch')
  const b=Uint8Array.from(atob(data),s=>s.charCodeAt(0))
  const stream=new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip')).getReader()
@@ -58,7 +78,7 @@ export async function validate(run){
   assert(['pass','fail','limit'].includes(r.status)&&(r.status==='limit'?['length','max_tokens']:['stop','eos','done']).includes(r.finish),'Inconsistent finish')
   for(const [k,v] of Object.entries(r))if(!['answer','answerHash','status','finish','source','points'].includes(k))assert(num(v))
   assert(['server','client','unavailable',undefined].includes(r.source)&&hex(r.answerHash))
-  if(r.answer!==undefined){assert(h.answers&&(r.idx<100||r.idx>=150)&&typeof r.answer==='string'&&await digest(r.answer)===r.answerHash,'Invalid answer')}
+  if(r.answer!==undefined){assert((h.answers||legacy&&attached.has(r))&&(r.idx<100||r.idx>=150)&&typeof r.answer==='string'&&await digest(r.answer)===r.answerHash,'Invalid answer')}
   if(r.points!==undefined){
    assert(Array.isArray(r.points))
    let time=-1,tok=0,len=0
@@ -99,7 +119,7 @@ export async function validate(run){
  if(s.extra.seed===false||s.extra.seed===null)flags.add('no wire seed')
  const count=measured===rows.length?tokens:null
  const key=await digest(stable([h.pack,legacy?'legacy/'+h.app:h.grader,m,s,p]))
- return {header:h,key,fingerprint:await digest(stable(hist)),output:await digest(stable(answers)),flags:[...flags],correct,areas,limits,accuracy:correct/2,tokens:count,perCorrect:correct&&count?count/(m.count*correct):null,tts:median(times)/1000,ttft:ttft.length===rows.length?median(ttft):null,decode:dt?decode*1000/dt:null,prefill:pt?pre*1000/pt:null,duration}
+ return {header:h,key,sharedAnswers:rows.filter(r=>!!r.answer).length,fingerprint:await digest(stable(hist)),output:await digest(stable(answers)),flags:[...flags],correct,areas,limits,accuracy:correct/2,tokens:count,perCorrect:correct&&count?count/(m.count*correct):null,tts:median(times)/1000,ttft:ttft.length===rows.length?median(ttft):null,decode:dt?decode*1000/dt:null,prefill:pt?pre*1000/pt:null,duration}
 }
 export function median(a){
  const v=a.filter(Number.isFinite).sort((a,b)=>a-b),n=v.length

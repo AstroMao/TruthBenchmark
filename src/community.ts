@@ -3,8 +3,8 @@ import {baseURL} from './profiles'
 import {version} from '../package.json'
 import type {Run,Pack,Line,Mode,Attempt,Detail} from './domain'
 import {$,t,dialog,esc,toast,modal} from './ui'
-import {cleanSettings,PACK,sample,compress,digest,legacyReport,modelProfile} from './community/format.mjs'
-import {validate,stable} from './community/check.mjs'
+import {cleanSettings,PACK,sample,compress,digest,legacyAnswers,legacyReport,modelProfile} from './community/format.mjs'
+import {validate,stable,unpack} from './community/check.mjs'
 import {rankings} from './community/rank.mjs'
 import './community/rank.css'
 import './community.css'
@@ -144,7 +144,9 @@ const field=(k:string,name:string,v:any='')=>'<label>'+esc(name)+'<input id="cs-
 const blockSelect=(id:string)=>'<label>'+t('주 가중치','Main weights')+'<select id="cs-'+id+'"><option value="">—</option><option value="MoE">MoE experts</option><option value="Dense">Dense FFN</option></select></label>'
 function legacyForm(){
  return '<details id="cs-legacy"><summary>'+t('기존 기록 등록 · Legacy','Publish a previous run · Legacy')+'</summary><section class="stack">'+
- '<small>'+t('선택한 기록 한 건의 설정과 문항별 측정값, 답변 해시를 GitHub에 공개합니다. 답변과 추론 원문은 제외합니다.','Publish one run’s settings, per-question metrics and answer hashes on GitHub. No answer or reasoning text.')+'</small>'+
+ '<small>'+t('선택한 기록 한 건의 설정과 문항별 측정값, 답변 해시를 GitHub에 공개합니다. 추론 원문은 제외합니다.','Publish one run’s settings, metrics and answer hashes on GitHub. Reasoning stays private.')+'</small>'+
+ '<label class="check"><input type="checkbox" id="cs-oldanswers">'+t('이 기록의 최종 답변도 공개 · 과학 추론 제외','Share final answers for this run · excludes GPQA')+'</label>'+
+ '<small>'+t('이미 등록한 기록은 기존 점수에 답변만 추가합니다. 공개한 원문은 GitHub 이력에 남습니다.','Previously submitted runs keep their scores. Published text remains in GitHub history.')+'</small>'+
  '<select id="cs-oldrun"></select><div class="pair cmGrid">'+field('oldversion',t('당시 앱 버전','Original app version'))+field('oldname',t('공개 모델명','Public model name'))+blockSelect('oldblock')+field('oldquant',t('주 양자화 형식','Primary format'))+field('oldbpw','bpw')+field('oldbytes',t('파일 크기 (bytes)','Size (bytes)'))+field('oldsha','SHA-256')+'</div>'+
  '<div class="flow"><button id="cs-oldfile">'+t('모델 파일로 확인','Read model file')+'</button><button id="cs-oldpreview">'+t('공개 내용 확인','Review submission')+'</button></div><pre id="cs-oldout" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto"></pre>'+
  '<button class="primary" id="cs-oldpost" hidden>'+t('이 기록만 공개','Publish only this run')+'</button></section></details>'
@@ -154,6 +156,7 @@ function bindLegacy(){
  const box=$<HTMLDetailsElement>('#cs-legacy'),out=el('out'),post=el('post')
  let prepared:any,parts=1,busy=false,seq=0
  const reset=()=>{seq++;prepared=null;post.hidden=true;out.textContent=''}
+ el('run').onchange=()=>{el('answers').checked=false;reset()}
  box.oninput=e=>{if(e.target===el('sha')||e.target===el('bytes'))parts=1;reset()}
  let runs:Run[]=[]
  box.ontoggle=async()=>{
@@ -179,29 +182,61 @@ function bindLegacy(){
   try{
    const r=runs[Number(el('run').value)]
    if(!r||!el('run').value)throw Error('Select a saved run')
-   if(read(receipt+r.id))throw Error('Already submitted')
-   const app=el('version').value.trim().replace(/^v/,'')
-   const name=el('name').value.trim(),quant=el('quant').value.trim(),block=el('block').value
-   if(!name||!clean(name)||!/^\d+\.\d+\.\d+$/.test(app))throw Error('Public name · version x.y.z')
-   const sha=el('sha').value.toLowerCase().trim(),bytes=Number(el('bytes').value)
-   const profile:any={name,block,quant}
-   if(el('bpw').value)profile.bpw=Number(el('bpw').value)
-   if(sha)profile.file={sha,bytes,parts}
-   else if(el('bytes').value)profile.sizeBytes=bytes
+   const include=el('answers').checked
+   const existing=read(receipt+r.id)
+   if(existing&&!include)throw Error(t('이미 등록된 기록입니다. 답변 공개를 선택하면 원문만 추가할 수 있습니다.','Already registered. Select answer sharing to add text.'))
    const attempts=await invoke<Attempt[]>('load_attempts',{id:r.id})
    if(attempts.length!==200*r.mode.count||attempts.some(a=>!['pass','fail','limit'].includes(a.status)))throw Error(t('200문항을 모두 완료한 기록을 선택하세요.','Select a complete Truth 200 run.'))
-   const rows=[]
+   const rows:Record<string,any>[]=[],texts:string[]=[]
    for(const a of attempts.sort((a,b)=>a.idx-b.idx||a.rep-b.rep)){
     if(ticket!==seq||!box.isConnected)return
     out.textContent=(rows.length+1)+' / '+attempts.length
     const d=await invoke<Detail>('load_detail',{id:r.id,idx:a.idx,rep:a.rep})
     rows.push(await sample(a,d,false))
+    if(include)texts.push(d.text)
    }
-   const report=legacyReport(r,app,profile,rows)
-   const stats=await validate(report),encoded=await compress(report),user=await gh('account')
+   const user=await gh('account')
+   const output=await digest(stable(rows.map(x=>x.answerHash)))
+   const index=await invoke<{records:any[]}>('community_read',{resource:'rankings'})
+   const prior=index.records.find(v=>v.user===user&&v.header.legacy&&(existing?v.issue===existing.issue:v.output===output))
+   if(existing&&!prior)throw Error(t('기존 공개 기록과 계정을 확인하세요.','Check the original submission and GitHub account.'))
+   let report:ReturnType<typeof legacyReport>,encoded
+   if(prior){
+    if(!include||prior.sharedAnswers)throw Error(t('이미 등록된 기록입니다.','Already registered.'))
+    const g=await invoke<any>('community_read',{resource:prior.gist+'/'+prior.rev})
+    report=await unpack(g.files,prior.sha)
+    const check=await validate(report)
+    const baseRows:Record<string,unknown>[]=report.rows
+    if(check.fingerprint!==prior.fingerprint||check.output!==output||check.sharedAnswers||stable(report.header)!==stable(prior.header)||
+      rows.some((x,i)=>['idx','rep','status','tokens','elapsed_ms','answerHash'].some(k=>x[k]!==baseRows[i]?.[k])))throw Error(t('기존 기록과 일치하지 않습니다.','Original result mismatch.'))
+   }else{
+    const app=el('version').value.trim().replace(/^v/,'')
+    const name=el('name').value.trim(),quant=el('quant').value.trim(),block=el('block').value
+    if(!name||!clean(name)||!/^\d+\.\d+\.\d+$/.test(app))throw Error('Public name · version x.y.z')
+    const sha=el('sha').value.toLowerCase().trim(),bytes=Number(el('bytes').value)
+    const profile:any={name,block,quant}
+    if(el('bpw').value)profile.bpw=Number(el('bpw').value)
+    if(sha)profile.file={sha,bytes,parts}
+    else if(el('bytes').value)profile.sizeBytes=bytes
+    report=legacyReport(r,app,profile,rows)
+    encoded=await compress(report)
+   }
+   const stats=await validate(report)
+   const attachment=include?await legacyAnswers(report.rows,texts):null
    if(ticket!==seq||!box.isConnected)return
-   out.textContent='@'+user+' · Legacy · v'+app+' · '+stats.correct+'/200 · '+(stats.tokens??'—')+' tokens\n'+JSON.stringify({profile:report.header.profile,mode:r.mode,settings:report.header.settings,metrics:[...new Set(rows.flatMap(Object.keys))],flags:stats.flags},null,2)
-   prepared={user,encoded,id:r.id,header:report.header}
+   const h=report.header
+   out.textContent='@'+user+' · Legacy · v'+h.app+' · '+stats.correct+'/200 · '+(stats.tokens??'—')+' tokens\n'+
+    (attachment?t('공개할 최종 답변 ','Final answers to publish ')+attachment.count:t('답변 비공개','No answers'))+'\n'+
+    JSON.stringify({profile:h.profile,mode:h.mode,settings:h.settings,flags:stats.flags},null,2)
+   if(attachment){
+    const detail=document.createElement('details'),summary=document.createElement('summary')
+    summary.textContent=t('공개할 답변 확인','Review answer text')
+    detail.append(summary)
+    for(const [i,text] of attachment.entries as [number,string][])detail.append('\n#'+(rows[i].idx+1)+' · '+(rows[i].rep+1)+'\n'+text+'\n')
+    out.append(detail)
+   }
+   post.textContent=prior?t('기존 기록에 답변 추가','Add answers to existing run'):t('이 기록만 공개','Publish only this run')
+   prepared={user,encoded,id:r.id,header:h,prior,extra:attachment?.data??'',count:attachment?.count??0}
    post.hidden=false
   }catch(e){out.textContent=String(e)}finally{busy=false}
  }
@@ -210,15 +245,21 @@ function bindLegacy(){
   if(!j||busy)return
   busy=true;box.inert=true;post.disabled=true
   try{
-   if(await gh('account')!==j.user||read(receipt+j.id))throw Error('Check account and submissions')
+   if(await gh('account')!==j.user||(!j.prior&&read(receipt+j.id)))throw Error('Check account and submissions')
    await update(true)
+   if(j.prior){
+    const {issue,gist,sha,rev}=j.prior
+    await gh('append_answers',{issue,gist,sha,rev,extra:j.extra})
+    localStorage.setItem(receipt+j.id,JSON.stringify({...read(receipt+j.id),issue,name:j.header.profile.name,answers:j.count}))
+    reset();out.textContent='GitHub · TruthBenchmark-Results #'+issue;return
+   }
    if(!j.gist){
     const g=await gh('begin',{data:JSON.stringify(j.header)})
     if(g.user!==j.user)throw Error('GitHub account changed')
     j.gist=g.gist
    }
    const {data,sha,size}=j.encoded
-   const issue=await gh('finish',{gist:j.gist,data,sha})
+   const issue=await gh('finish',{gist:j.gist,data,sha,extra:j.extra})
    localStorage.setItem(receipt+j.id,JSON.stringify({issue,size,name:j.header.profile.name}))
    reset();out.textContent='GitHub · TruthBenchmark-Results #'+issue
   }catch(e){out.textContent=String(e)}finally{

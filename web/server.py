@@ -267,6 +267,11 @@ async def cmd_get_default_connection(args):
     return saved_connection()
 
 
+async def cmd_create_split_packs(args):
+    catalog = await store.packs()
+    return await asyncio.to_thread(catalog.create_splits)
+
+
 async def cmd_cancel_request(args):
     engine.cancel_request(str(args.get("id", "")))
     return None
@@ -416,6 +421,7 @@ COMMANDS = {
     "generate": cmd_generate,
     "models": cmd_models,
     "get_default_connection": cmd_get_default_connection,
+    "create_split_packs": cmd_create_split_packs,
     "cancel_request": cmd_cancel_request,
     "get_pack": cmd_get_pack,
     "list_packs": cmd_list_packs,

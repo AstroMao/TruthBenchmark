@@ -1,3 +1,4 @@
+import {liveView} from './live'
 import {scheduleLabel} from './community/rank.mjs'
 import {LiveMetrics} from './metrics'
 import {invoke} from '@tauri-apps/api/core'
@@ -124,7 +125,7 @@ export class Inspector {
   row.forEach((a,i)=>{if(a&&a.status!=='waiting')last=i})
   if(!row[this.rep]||row[this.rep].status==='waiting')this.rep=-1
   const rep=this.rep<0?(slot?.rep??last):this.rep
-  const a=row[rep], detail=slot?.rep===rep?slot.content:undefined
+  const a=row[rep]?liveView(row[rep]):undefined, detail=slot?.rep===rep?slot.content:undefined
   const attempts=panel.querySelector<HTMLElement>('.attempts')!
   const buttons=row.map((v,j)=>v&&v.status!=='waiting'?'<button class="'+(j===rep?'on':'')+'" data-rep="'+j+'">'+(j+1)+t('회','')+' <span class="'+v.status+'">'+esc(phase(v)||verdict(v.status))+'</span></button>':'').join('')
   if(attempts.innerHTML!==buttons)attempts.innerHTML=buttons

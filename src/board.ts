@@ -1,3 +1,4 @@
+import {liveView} from './live'
 import {scheduleLabel} from './community/rank.mjs'
 import {raceGridHit} from './race'
 import {boardHit, rowTarget, type Target} from './navigation'
@@ -180,7 +181,7 @@ export class Board{
    const line=this.lines[i]
    const slots=this.active.filter(v=>v.line===line&&(idx==null||idx===v.idx))
    if(idx!=null)button.classList.toggle('chosen',i===this.panel.selected&&idx===this.idx)
-   const current=slots.map(slot=>line.items[slot.idx]?.[slot.rep]).filter(a=>a?.status==='running')
+   const current=slots.map(slot=>line.items[slot.idx]?.[slot.rep]).filter(a=>a?.status==='running').map(a=>liveView(a))
    if(idx==null&&(line.concurrency??1)>1){
     const generating=current.filter(a=>!a.note)
     const available=generating.filter(a=>a.decode_tps!=null&&Number.isFinite(a.decode_tps)&&a.decode_tps>0)

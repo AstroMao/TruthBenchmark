@@ -34,6 +34,8 @@ pub struct Config {
 pub struct Delta {
     pub text: String,
     pub reasoning: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    live: Option<Live>,
     pub ms: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tokens: Option<u64>,
@@ -398,6 +400,160 @@ fn rate(n: f64, ms: f64) -> Option<f64> {
     (tps.is_finite() && tps > 0.).then_some(tps)
 }
 
+// UI-only progress. No slot data enters Metrics, the saved completion or the scorer.
+#[derive(Default, Serialize, Debug, PartialEq)]
+struct Live {
+    tokens: Option<u64>,
+    decode_tps: Option<f64>,
+    prefill_tps: Option<f64>,
+    prompt_tokens: Option<u64>,
+    source: &'static str,
+}
+
+impl Live {
+    fn progress(p: &Value) -> Option<Self> {
+        let total = p["total"].as_u64()?;
+        let read = p["processed"].as_u64().filter(|n| *n <= total);
+        let prefill_tps = read
+            .and_then(|n| n.checked_sub(p["cache"].as_u64()?))
+            .and_then(|n| rate(n as f64, p["time_ms"].as_f64()?));
+        Some(Self { prompt_tokens: Some(total), prefill_tps, source: "prompt_progress", ..Self::default() })
+    }
+
+    fn slot(row: &Value) -> Option<Self> {
+        let prompt = row["prompt_tokens"].as_u64()?;
+        let prefill_tps = row["reused"].as_u64()
+            .and_then(|n| prompt.checked_sub(n))
+            .and_then(|n| rate(n as f64, row["prompt_ms"].as_f64()?));
+        Some(Self {
+            tokens: Some(row["generated"].as_u64()?),
+            decode_tps: row["tok_s"].as_f64().filter(|v| *v > 0.),
+            prefill_tps,
+            prompt_tokens: Some(prompt),
+            source: "slots",
+        })
+    }
+}
+
+// Basalt's /slots uses physical slot numbers, unrelated to the SSE request id.
+// Match only at first output. If two slots qualify or a slot is reused, stop
+// observing this request instead of guessing by arrival order.
+struct SlotMatch<'a> {
+    model: &'a str,
+    prompt: u64,
+    limit: u64,
+    sent: f64,
+    first: f64,
+    pinned: Option<(u64, f64)>,
+}
+
+impl SlotMatch<'_> {
+    fn sample(&mut self, rows: &Value) -> Option<Live> {
+        let mut matched = None;
+        for row in rows.as_array()? {
+            if row["is_processing"] != true || row["model"] != self.model
+                || row["max_tokens"] != self.limit || row["prompt_tokens"] != self.prompt
+            {
+                continue;
+            }
+            let started = row["started"].as_f64()?;
+            let key = (row["id"].as_u64()?, started);
+            if let Some(pinned) = self.pinned {
+                if pinned != key { continue; }
+            } else {
+                // started is the engine admission time in epoch seconds.
+                // ttft_s is rounded to centiseconds. Local SSE can arrive
+                // slightly later than generation, never earlier than it.
+                if started < self.sent - 0.002 || started > self.first + 0.002 { continue; }
+                let delay = self.first - (started + row["ttft_s"].as_f64()?);
+                if !(-0.008..=0.25).contains(&delay) { continue; }
+            }
+            if matched.is_some() || row["state"] != "decoding" { return None; }
+            matched = Some((key, row));
+        }
+        let (key, row) = matched?;
+        self.pinned = Some(key);
+        Live::slot(row)
+    }
+}
+
+fn slot_origin(url: &Url, peer: std::net::SocketAddr, request_id: &str) -> bool {
+    let local = match url.host_str() {
+        Some("localhost") => true,
+        Some("[::1]") => peer.ip() == std::net::Ipv6Addr::LOCALHOST,
+        Some(host) => host.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| peer.ip() == ip),
+        None => false,
+    };
+    local && peer.ip().is_loopback() && Some(peer.port()) == url.port_or_known_default()
+        && url.path() == "/v1/chat/completions"
+        && request_id.strip_prefix("chatcmpl-").is_some_and(|s| s.len() == 24 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+fn basalt_model(models: &Value, model: &str) -> bool {
+    models["data"].as_array().is_some_and(|list| list.iter().any(|entry|
+        entry["id"] == model && entry["owned_by"] == "basalt"))
+}
+
+async fn local_json(req: reqwest::RequestBuilder) -> Option<Value> {
+    let mut response = req.send().await.ok()?;
+    if !response.status().is_success() { return None; }
+    let mut data = Vec::new();
+    while let Some(bytes) = response.chunk().await.ok()? {
+        if data.len() + bytes.len() > 2 * 1024 * 1024 { return None; }
+        data.extend_from_slice(&bytes);
+    }
+    serde_json::from_slice(&data).ok()
+}
+
+// Runs alongside the original response, not as a detached task. All HTTP
+// futures disappear as soon as the caller cancels or the stream ends.
+async fn watch_slots(
+    chat: Url,
+    peer: std::net::SocketAddr,
+    key: &str,
+    body: &Value,
+    sent: f64,
+    first: oneshot::Receiver<(f64, Option<u64>)>,
+    stream: &Channel<Delta>,
+) -> Option<()> {
+    let model = body["model"].as_str()?;
+    let limit = count(body, &["max_completion_tokens", "max_tokens"]).filter(|n| *n > 0)?;
+    let (first_ms, known_prompt) = first.await.ok()?;
+    // Use the connected loopback peer, without system proxies or redirects.
+    // Never forward keys to an origin, port or route from a server payload.
+    let http = Client::builder().no_proxy().resolve("localhost", peer)
+        .redirect(Policy::none()).retry(reqwest::retry::never())
+        .timeout(Duration::from_secs(2)).build().ok()?;
+    let models = local_json(auth(http.get(chat.join("/v1/models").ok()?), key)).await?;
+    if !basalt_model(&models, model) { return None; }
+    let prompt = if let Some(total) = known_prompt {
+        total
+    } else {
+        let rendered = local_json(auth(http.post(chat.join("/apply-template").ok()?), key)
+            .json(body)).await?;
+        let text = rendered["prompt"].as_str()?;
+        let ids = local_json(auth(http.post(chat.join("/tokenize").ok()?), key)
+            .json(&json!({"model":model, "content":text, "parse_special":true}))).await?;
+        ids["tokens"].as_array()?.len() as u64
+    };
+    let mut matcher = SlotMatch {
+        model, prompt, limit, sent, first: sent + first_ms / 1000., pinned: None,
+    };
+    let url = chat.join("/slots").ok()?;
+    let mut last = None;
+    loop {
+        let rows = local_json(auth(http.get(url.clone()), key)).await?;
+        let live = matcher.sample(&rows)?;
+        if last != live.tokens {
+            last = live.tokens;
+            stream.send(Delta {
+                live: Some(live), first_ms: Some(first_ms), ..Delta::default()
+            }).ok()?;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
 impl Metrics {
     fn read(&mut self, event: &Value) {
         let usage = &event["usage"];
@@ -559,6 +715,8 @@ struct Completion {
     last_ms: Option<f64>,
     finish: String,
     metrics: Metrics,
+    metrics_changed: bool,
+    progress_total: Option<u64>,
     done: bool,
 }
 
@@ -574,10 +732,14 @@ impl Completion {
         (estimate, if estimate.is_some() { "client" } else { "unavailable" })
     }
 
+    fn has_pending(&self) -> bool {
+        self.metrics_changed || self.pending.live.is_some()
+            || !self.pending.text.is_empty() || !self.pending.reasoning.is_empty()
+    }
+
     fn flush(&mut self, stream: &Channel<Delta>, ms: f64) -> Result<(), String> {
-        if self.pending.text.is_empty() && self.pending.reasoning.is_empty() {
-            return Ok(());
-        }
+        if !self.has_pending() { return Ok(()); }
+        self.metrics_changed = false;
         let mut metrics = self.metrics.clone();
         metrics.finalize();
         let (decode, source) = self.decode_rate(&metrics);
@@ -599,13 +761,15 @@ impl Completion {
         if let Some(err) = event.get("error").filter(|v| !v.is_null()) {
             return Err(api_error(0, err.to_string().as_bytes()));
         }
-        if event.get("usage").is_some()
-            || event.get("timings").is_some()
-            || event.get("stats").is_some()
-            || event.get("mtp").is_some()
-            || event.get("speculative").is_some()
+        if let Some(p) = event.get("prompt_progress").and_then(Live::progress) {
+            self.progress_total = p.prompt_tokens;
+            self.pending.live = Some(p);
+        }
+        if ["usage", "timings", "stats", "mtp", "speculative"].iter()
+            .any(|&k| event.get(k).is_some_and(Value::is_object))
         {
             self.metrics.read(event);
+            self.metrics_changed = true;
         }
         let Some(choice) = event.get("choices").and_then(|x| x.get(0)) else {
             return Ok(());
@@ -795,16 +959,45 @@ async fn run(
         let key = uuid::Uuid::try_parse(&key).map_err(|_| "잘못된 재연결 ID입니다.")?;
         req = req.header("Idempotency-Key", key.to_string());
     }
+    let sent = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default().as_secs_f64();
     let start = Instant::now();
-    let ms = || start.elapsed().as_secs_f64() * 1000.;
     let stalled = "추론 서버의 응답 대기 시간을 초과했습니다. timeout_sec 설정을 확인하세요.";
-    let mut response = checked(
+    let response = checked(
         timeout(idle, req.send())
             .await
             .map_err(|_| interrupted(stalled))?
             .map_err(request_error)?,
     )
     .await?;
+    let peer = response.remote_addr();
+    let rid = response.headers().get("x-request-id").and_then(|v| v.to_str().ok()).unwrap_or("");
+    if let Some(addr) = peer.filter(|&addr| {
+        body["stream"] == true && slot_origin(response.url(), addr, rid)
+    }) {
+        let (tx, rx) = oneshot::channel();
+        let watch = watch_slots(response.url().clone(), addr, &config.key, &body, sent, rx, &stream);
+        let read = read_completion(response, idle, start, &stream, Some(tx));
+        tokio::pin!(read);
+        tokio::select! {
+            biased;
+            result = &mut read => result,
+            _ = watch => read.await,
+        }
+    } else {
+        read_completion(response, idle, start, &stream, None).await
+    }
+}
+
+async fn read_completion(
+    mut response: Response,
+    idle: Duration,
+    start: Instant,
+    stream: &Channel<Delta>,
+    mut first: Option<oneshot::Sender<(f64, Option<u64>)>>,
+) -> Result<Output, String> {
+    let ms = || start.elapsed().as_secs_f64() * 1000.;
+    let stalled = "추론 서버의 응답 대기 시간을 초과했습니다. timeout_sec 설정을 확인하세요.";
     let mut out = Completion::default();
     let mut wire = Wire::default();
     while !out.done {
@@ -822,12 +1015,17 @@ async fn run(
             break;
         };
         wire.push(&bytes, &mut out, at)?;
+        if let Some(first_ms) = out.first_ms {
+            if let Some(tx) = first.take() {
+                let _ = tx.send((first_ms, out.progress_total));
+            }
+        }
         if out.last_sent.map_or(true, |t| at - t >= 33.) {
-            out.flush(&stream, at)?;
+            out.flush(stream, at)?;
         }
     }
     let total = ms();
-    out.flush(&stream, total)?;
+    out.flush(stream, total)?;
     out.output(total)
 }
 
@@ -879,6 +1077,91 @@ mod tests {
         for k in ["seed", "system", "timeout_sec", "stream_options"] {
             assert!(req.get(k).is_none());
         }
+    }
+
+    #[test]
+    fn observe_only_basalt_chat_on_a_local_direct_connection() {
+        let id = "chatcmpl-abcd1234abcd1234abcd1234";
+        let peer = "127.0.0.1:13340".parse().unwrap();
+        let local = endpoint("localhost:13340", "chat/completions").unwrap();
+        assert!(slot_origin(&local, peer, id));
+        assert!(!slot_origin(&local, peer, "resp-01"));
+        assert!(!slot_origin(&local, "127.0.0.1:8100".parse().unwrap(), id));
+        assert!(!slot_origin(&local, "192.0.2.1:13340".parse().unwrap(), id));
+        for host in ["192.0.2.1:13340", "localhost.example:13340", "127.0.0.1:13340/proxy/v1"] {
+            assert!(!slot_origin(&endpoint(host, "chat/completions").unwrap(), peer, id));
+        }
+        let models = json!({"data":[{"id":"a","owned_by":"basalt"},{"id":"b","owned_by":"other"}]});
+        assert!(basalt_model(&models, "a"));
+        assert!(!basalt_model(&models, "b"));
+        assert!(!basalt_model(&models, "missing"));
+    }
+
+    #[test]
+    fn slots_match_once_and_never_follow_another_job() {
+        let mut matcher = SlotMatch {
+            model: "a", prompt: 323, limit: 32768, sent: 100., first: 100.515, pinned: None,
+        };
+        let row = json!({"id":1,"started":100.01,"is_processing":true,"state":"decoding",
+            "model":"a","prompt_tokens":323,"max_tokens":32768,"generated":111,
+            "tok_s":122.1,"ttft_s":0.5,"reused":23,"prompt_ms":100.});
+        let mut other = row.clone();
+        other["id"] = json!(2);
+        assert!(matcher.sample(&json!([row, other])).is_none());
+        assert!(matcher.pinned.is_none());
+        for (k, v) in [
+            ("started", json!(99.8)), ("started", json!(101.0)), ("ttft_s", json!(0.6)),
+            ("max_tokens", json!(4096)), ("model", json!("b")), ("prompt_tokens", json!(320)),
+            ("is_processing", json!(false)),
+        ] {
+            let mut changed = row.clone();
+            changed[k] = v;
+            assert!(matcher.sample(&json!([changed])).is_none());
+        }
+        other["prompt_tokens"] = json!(80);
+        let m = matcher.sample(&json!([other, row])).unwrap();
+        assert_eq!(m.tokens, Some(111));
+        assert_eq!(m.decode_tps, Some(122.1));
+        assert_eq!(m.prefill_tps, Some(3000.0));
+        assert_eq!(m.source, "slots");
+        let mut next = row.clone();
+        next["prompt_ms"] = Value::Null;
+        assert_eq!(matcher.sample(&json!([next])).unwrap().prefill_tps, None);
+        next["started"] = json!(100.011);
+        assert!(matcher.sample(&json!([next])).is_none());
+        next["started"] = row["started"].clone();
+        next["id"] = json!(2);
+        assert!(matcher.sample(&json!([next])).is_none());
+    }
+
+    #[test]
+    fn prompt_progress_does_not_set_ttft_or_persist() {
+        let mut out = Completion::default();
+        out.event(&json!({"prompt_progress":{"total":42,"cache":2,"processed":32,"time_ms":10},
+            "choices":[{"delta":{"content":null}}]}),10.,true).unwrap();
+        assert!(out.has_pending());
+        assert_eq!(out.first_ms, None);
+        let preview = out.pending.live.as_ref().unwrap();
+        assert_eq!(preview.prefill_tps, Some(3000.));
+        assert_eq!(preview.prompt_tokens, Some(42));
+        assert_eq!(preview.tokens, None);
+        out.event(&json!({"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}),20.,true).unwrap();
+        let result = out.output(25.).unwrap();
+        assert_eq!(result.first_ms, Some(20.));
+        assert_eq!(result.prefill_tps, None);
+        assert_eq!(result.prompt_tokens, None);
+        assert_eq!(result.tokens, None);
+    }
+
+    #[test]
+    fn usage_without_text_is_a_ui_update() {
+        let mut out = Completion::default();
+        out.event(&json!({"choices":[],"usage":null}),20.,true).unwrap();
+        assert!(!out.has_pending());
+        out.event(&json!({"choices":[],"usage":{"completion_tokens":18}}),30.,true).unwrap();
+        assert!(out.has_pending());
+        assert_eq!(out.first_ms, None);
+        assert_eq!(out.metrics.tokens, Some(18));
     }
 
     #[test]

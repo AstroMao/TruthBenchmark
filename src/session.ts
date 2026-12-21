@@ -1,3 +1,4 @@
+import {observe,endObservation,type SlotSample} from './live'
 import {version} from '../package.json'
 import {pendingCommunityRun,beginCommunity,finishCommunity,pendingRecipe,consumeRecipe,offerAfterRun} from './community'
 import { Channel,invoke } from '@tauri-apps/api/core'
@@ -10,7 +11,7 @@ type Execution=NonNullable<Settings['execution']>
 interface Connection {url:string,key:string,model:string,label:string,run?:Line,reconnect?:boolean,profileId?:string,execution:Execution,concurrency:number,start:number,end:number,seed:number,settings:Settings}
 interface Job {connection:Connection;line:Line;idx?:number;id?:string;stop?:boolean;wake?:()=>void;state?:string}
 interface Queue {line:Line;connection:Connection;pending:number[];cursor:number;workers:Job[]}
-type Chunk=Pick<Attempt,'tokens'|'first_ms'|'prompt_tokens'|'decode_tps'|'prefill_tps'|'source'|'more'>&{text:string;reasoning:string;ms:number}
+type Chunk=Pick<Attempt,'tokens'|'first_ms'|'prompt_tokens'|'decode_tps'|'prefill_tps'|'source'|'more'>&{text:string;reasoning:string;ms:number;live?:SlotSample|null}
 const connectionError='[connection] '
 function retryDelay(job:Job,seconds:number){
  return new Promise<void>(resolve=>{
@@ -153,6 +154,18 @@ export class Session{
    const stream=new Channel<Chunk>()
    stream.onmessage=chunk=>{
     if(j.stop||j.id!==id)return
+    if(chunk.live)observe(a,chunk.live)
+    if(!chunk.text&&!chunk.reasoning){
+     // Timing-only events don't advance the text cursor or contaminate saved points.
+     if(!chunk.live){
+      a.tokens=chunk.tokens??a.tokens
+      a.prompt_tokens=chunk.prompt_tokens??a.prompt_tokens
+      a.prefill_tps=chunk.prefill_tps??a.prefill_tps
+      a.decode_tps=chunk.decode_tps??a.decode_tps
+      if(chunk.source)a.source=chunk.source
+     }
+     this.update();return
+    }
     const recovered=!!j.state
     if(recovered){j.state=undefined;a.note=''}
     d.text+=chunk.text;d.reasoning+=chunk.reasoning
@@ -176,7 +189,7 @@ export class Session{
     if(!msg.startsWith(connectionError))throw e
     if(this.board.drain){j.stop=true;throw 'cancelled'}
     if(!c.reconnect||l.error)throw msg.slice(connectionError.length)
-   }finally{j.id=undefined}
+   }finally{endObservation(a);j.id=undefined}
    // Don't leave partial text or live telemetry on the board during backoff.
    Object.assign(a,{tokens:null,first_ms:null,prompt_tokens:null,elapsed_ms:null,prefill_tps:null,decode_tps:null,source:undefined,more:undefined})
    d.text='';d.reasoning='';d.points=[]

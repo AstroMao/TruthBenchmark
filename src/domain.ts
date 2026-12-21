@@ -1,3 +1,4 @@
+import {liveView} from './live'
 import type {RaceData} from './race'
 export type Status='pass'|'fail'|'limit'|'running'|'waiting'|'error'
 export type Mode={kind:'quick'|'standard'|'custom'|'archive',count:number,need:number}
@@ -26,7 +27,7 @@ export function score(row:Attempt[],m:Mode):View{
  if(published)m=published.mode
  const a=row.slice(0,m.count).filter(Boolean),done=a.filter(counted),working=a.some(x=>x.status==='running')
  const n=m.kind==='archive'?row.length:m.count
- const samples=a.filter(x=>counted(x)||x.status==='running')
+ const samples=a.filter(x=>counted(x)||x.status==='running').map(x=>x.status==='running'?liveView(x):x)
  const tokens=samples.length&&samples.every(x=>x.tokens!=null)?samples.reduce((s,x)=>s+x.tokens!,0)/(published?1:samples.length):null
  let status:Status=working?'running':a.some(x=>x.status==='error')?'error':'waiting'
  if(n>0&&done.length===n)status=done.filter(x=>x.status==='pass').length>=m.need?'pass':done.every(x=>x.status==='limit')?'limit':'fail'

@@ -2,13 +2,55 @@ import {unpack,validate,stable,median,aggregate} from './check.mjs'
 const esc=s=>String(s??'—').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const fmt=(n,d=1)=>Number.isFinite(n)?n.toLocaleString('en-US',{maximumFractionDigits:d}):'—'
 const pct=n=>Number.isFinite(n)?n.toFixed(1)+'%':'—'
-const weight=p=>[p.quant,Number.isFinite(p.bpw)?p.bpw.toFixed(2)+' bpw':''].filter(Boolean).join(' · ')
-const model=p=>[p.name,weight(p)].filter(Boolean).join(' · ')
 const value=(r,k)=>k==='size'?r.size:k==='duration'&&r.duration!=null?r.duration/60000:r[k]
 const size=p=>(p.file?.bytes??p.sizeBytes)/1e9
 const icon=path=>'<svg width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="'+path+'"/></svg>'
 const fold=icon('M9 5l7 7-7 7')
 const norm=x=>String(x||'').normalize('NFKC').trim().toLowerCase()
+
+// These fields are a view of a public profile. Keep the submitted header intact for
+// replay validation. Match only trailing format labels, leaving model derivatives alone.
+const profileLabels=new WeakMap()
+const modelKey=s=>norm(s).replace(/[\s_:–—-]+/g,'-').replace(/^([a-z]+)-(?=\d)/,'$1')
+const searchKey=s=>norm(s).replace(/[\s_·:()–—-]+/g,'')
+const formatName=q=>q.toUpperCase().replace(/[-\s]+/g,'_').replace(/^FP(16|32)$/,'F$1')
+const formatSuffix=/[\s_.:·(+-]+((?:I|T)?Q[1-8](?:[_-](?:K(?:[_-](?:XXS|XS|S|M|L|XL))?|[01]|XXS|XS|S|M|L|NL))?|(?:NV|MX)?FP[48]|BF16|FP?(?:16|32)|INT[48]|NF4|(?:AWQ|GPTQ)(?:[-_](?:INT)?[248](?:BIT)?)?|EXL2|[248]BIT)\)?$/i
+const packSuffix=/[\s_.:·(-]+(QB\d+(?:[\s_-]+R\d+)?|GSQ(?:[\s_-]+RCO)?|UD)\)?$/i
+const bpwSuffix=/[\s_:·(-]+(\d{1,3}(?:\.\d+)?)\s*bpw\)?$/i
+const ggufSuffix=/(?:-\d{5}-of-\d{5})?[\s_.:-]+GGUF$/i
+function modelParts(p){
+ if(profileLabels.has(p))return profileLabels.get(p)
+ const raw=p.name.normalize('NFKC').trim().replace(/[–—]/g,'-')
+ const slash=raw.lastIndexOf('/')
+ let name=raw.slice(slash+1).trim()||raw,format='',pack='',bits
+ for(;;){
+  const m=ggufSuffix.exec(name)||bpwSuffix.exec(name)||formatSuffix.exec(name)||packSuffix.exec(name)
+  if(!m||!m.index)break
+  if(m[1]){
+   if(bpwSuffix.test(m[0]))bits??=Number(m[1])
+   else if(packSuffix.test(m[0]))pack||=m[1].toUpperCase().replace(/[\s_]+/g,'-')
+   else format||=formatName(m[1])
+  }
+  name=name.slice(0,m.index).trim()
+ }
+ name=name.replace(/^meta[-_ ]+llama(?=[\s_.:-]|$)/i,'Llama').replace(/^deep[\s_-]*seek(?=[\s_.:-]|$)/i,'DeepSeek')
+ const family=name.split(/[\s_–—:-]+/)[0].replace(/^([a-z]+)\d+(?:\.\d+)*$/i,'$1')||name
+ const quant=p.quant?formatName(p.quant):format
+ const bpw=p.bpw??(bits||null)
+ // A GGUF pack label such as Q4_K_M may be more specific than the primary
+ // tensor type Q4_K. Keep the variant visible without printing both names.
+ const variant=/^Q[2-8]_K$/.test(quant)&&format.startsWith(quant+'_')?format:quant
+ const tag=[pack,variant].filter(Boolean).join(' · ')
+ const bitsLabel=Number.isFinite(bpw)?bpw.toFixed(2)+' bpw':''
+ const path=[norm(family)!==norm(name)?family:null,name,quant,bitsLabel,pack,variant!==quant?variant:null].filter(Boolean)
+ const full=[name,tag,bitsLabel].filter(Boolean).join(' · ')
+ const identity=[modelKey(name),quant,pack,variant,bpw,
+  p.file?.sha||[norm(raw.slice(0,slash+1)),p.sizeBytes,p.params,format&&format!==variant?format:null]]
+ const parts={family,name,tag,bitsLabel,path,full,identity}
+ profileLabels.set(p,parts)
+ return parts
+}
+const model=p=>modelParts(p).full
 
 // Tied scores keep their shared place. Missing measurements have no rank.
 function cardTier(place){
@@ -26,24 +68,20 @@ const emblems=[
  'M4 2c0 10 16 10 16 20M20 2C20 12 4 12 4 22M6 5h12M6 19h12'
 ].map(icon)
 function emblem(p){
- const name=p.name
+ const {name,family}=modelParts(p)
  if(/^mistral\b/i.test(name))return '<svg viewBox="0 0 10 10"><path fill="#ffc033" d="M0 0h2v2H0zm8 0h2v2H8z"/><path fill="#ff9015" d="M0 2h4v2H0zm6 0h4v2H6z"/><path fill="#ff5e0a" d="M0 4h10v2H0zM0 6h2v4H0zm4 0h2v2H4zm4 0h2v4H8z"/></svg>'
  // A stable decorative glyph per family, independent of place and sort order.
  let index=0
- for(const char of norm(p.family||name))index=(index*31+char.codePointAt(0))>>>0
+ for(const char of norm(family))index=(index*31+char.codePointAt(0))>>>0
  return emblems[index%emblems.length]
-}
-function lineage(p){
- const family=p.family?.trim()||p.name.trim().split(/[ _/–-]/)[0]
- return [norm(family)!==norm(p.name)?family:null,p.name.trim(),p.quant,p.bpw?p.bpw.toFixed(2)+' bpw':null].filter(Boolean)
 }
 function treeOf(rows){
  const root={children:new Map(),rows:[],path:[]}
  for(const r of rows){
   let node=root
   node.rows.push(r)
-  for(const name of lineage(r.header.profile)){
-   const key=norm(name)
+  for(const name of modelParts(r.header.profile).path){
+   const key=modelKey(name)
    if(!node.children.has(key))node.children.set(key,{name,path:[...node.path,name],children:new Map(),rows:[]})
    node=node.children.get(key)
    node.rows.push(r)
@@ -69,7 +107,7 @@ export function scheduleLabel(s,t){
 function summarize(rows,individual){
  const key=r=>{
   const {profile:p,mode,legacy,app,grader}=r.header
-  return individual?r.issue:stable([lineage(p).map(norm),p.block,mode,scheduleKey(r.header.settings),legacy?'legacy/'+app:grader])
+  return individual||(!p.file&&norm(p.name)==='unnamed model')?r.issue:stable([modelParts(p).identity,p.block,mode,scheduleKey(r.header.settings),legacy?'legacy/'+app:grader])
  }
  return [...Map.groupBy(rows,key).values()].map(group=>{
   const sum=k=>group.reduce((n,r)=>n+r[k],0)
@@ -192,8 +230,8 @@ export async function rankings(host,read,actions={}){
   return `<button class="rkPick" aria-pressed="${on}" aria-label="${label}" title="${label}">${icon(on?'M4 12l5 5L20 6':'M4 12h16M12 4v16')}${line?'':label}</button>`
  }
  function flatStats(p,r,k){
-  const bpw=Number.isFinite(p.bpw)?p.bpw.toFixed(2)+' bpw':'—'
-  const fields=[p.quant,bpw,metric(r,'size'),metric(r,'decode')]
+  const {bitsLabel,tag}=modelParts(p)
+  const fields=[tag,bitsLabel,metric(r,'size'),metric(r,'decode')]
   if(k==='size'||k==='decode')fields[k==='size'?2:3]=pct(r.accuracy)
   return '<div class="rkInline">'+scheduleTag(r.header.settings)+fields.map(x=>'<span title="'+esc(x||'—')+'">'+esc(x||'—')+'</span>').join('')+'</div>'
  }
@@ -208,7 +246,7 @@ export async function rankings(host,read,actions={}){
  }
  function show(){
   serial++;busy=false;panel.replaceChildren()
-  const words=norm(query.value).replace(/^@/,'').split(/\s+/),k=el('#sortBy').value,level=el('#filterLevel').value
+  const words=norm(query.value).replace(/^@/,'').split(/\s+/).map(w=>[w,searchKey(w)]),k=el('#sortBy').value,level=el('#filterLevel').value
   const lo=min.value===''?0:min.valueAsNumber,hi=max.value===''?Infinity:max.valueAsNumber
   const invalid=!min.validity.valid||!max.validity.valid||lo>hi
   const extra=el('#rkExtra')
@@ -226,8 +264,9 @@ export async function rankings(host,read,actions={}){
    const p=r.header.profile
    const gb=Number(size(p).toFixed(2))
    if(invalid||((min.value||max.value)&&!(gb>=lo&&gb<=hi)))return false
-   const text=norm([model(p),p.family,p.engine,p.hardware?.gpu,p.file?.sha,r.user,schedule(r.header.settings)].join(' '))
-   return (level==='review'?r.flags.length:!r.flags.length&&(!level||badges.get(r.key)===level))&&words.every(w=>text.includes(w))&&match('#filterMode',mode(r.header))&&match('#filterSchedule',schedule(r.header.settings))&&match('#filterGPU',p.hardware?.gpu)&&match('#filterEngine',p.engine)
+   const text=norm([model(p),p.name,modelParts(p).family,p.engine,p.hardware?.gpu,p.file?.sha,r.user,schedule(r.header.settings)].join(' '))
+   const compact=searchKey(text)
+   return (level==='review'?r.flags.length:!r.flags.length&&(!level||badges.get(r.key)===level))&&words.every(([w,q])=>text.includes(w)||(q&&compact.includes(q)))&&match('#filterMode',mode(r.header))&&match('#filterSchedule',schedule(r.header.settings))&&match('#filterGPU',p.hardware?.gpu)&&match('#filterEngine',p.engine)
   })
   const individual=selected!==root&&!selected.children.size
   const high=descending
@@ -249,7 +288,8 @@ export async function rankings(host,read,actions={}){
    const tier=cardTier(place),line=tier==='line'
    const users=[...new Set(r.group.map(x=>x.user))]
    const owner='@'+users[0]+(users.length>1?t(' 외 '+(users.length-1)+'명',' +'+(users.length-1)):'')
-   const info=[p.quant, k==='size'?null:metric(r,'size'),k==='decode'?null:metric(r,'decode'),k==='tokens'?null:metric(r,'tokens')].filter(Boolean)
+   const {name,tag,bitsLabel}=modelParts(p)
+   const info=[tag, k==='size'?null:metric(r,'size'),k==='decode'?null:metric(r,'decode'),k==='tokens'?null:metric(r,'tokens')].filter(Boolean)
    const caption=k==='accuracy'?counts(r):col[k]+' · '+t('정답률 ','Accuracy ')+pct(r.accuracy)
    const score=k==='accuracy'?pct(v):metric(r,k)||'—'
    const fraction=k==='accuracy'?v:peak?v/peak*100:0
@@ -258,7 +298,7 @@ export async function rankings(host,read,actions={}){
     <div class="rkRow">
     <b class="rkPlace" data-length="${String(place).length}">${place?'#'+place:'—'}</b>
     <div class="rkShield" aria-hidden="true">${emblem(p)}</div>
-    <div class="rkName"><div class="rkTitle"><strong title="${esc(model(p))}">${esc(p.name)}</strong>${!line&&Number.isFinite(p.bpw)?'<b>'+p.bpw.toFixed(2)+' bpw</b>':''}</div>
+    <div class="rkName"><div class="rkTitle"><strong title="${esc(model(p))}">${esc(name)}</strong>${!line&&bitsLabel?'<b>'+bitsLabel+'</b>':''}</div>
     ${line?flatStats(p,r,k):`<div class="rkStats">${scheduleTag(r.header.settings)}${info.map(x=>'<span>'+esc(x)+'</span>').join('')}</div>
     <div class="rkGauge"><i style="width:${fraction||0}%"></i></div>`}</div>
     <div class="rkAccuracy${small?' compact':''}" aria-label="${esc(col[k]+' '+score)}" title="${esc(col[k]+' · '+score+' · '+counts(r))}"><b>${esc(score)}</b>${line?'':'<span>'+esc(caption)+'</span>'}</div>

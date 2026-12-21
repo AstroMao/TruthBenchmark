@@ -1,10 +1,11 @@
+import {liveView} from './live'
 import {Attempt,Line,Mode,color,counted,number as num} from './domain'
 import {esc,t,ko} from './ui'
 
 const measures=['decode_tps','prefill_tps','first_ms'] as const
 type Metric=typeof measures[number]
 const value=(a:Attempt|null|undefined,m:Metric)=>{
- const n=a?.[m]
+ const n=a?.status==='running'?liveView(a)[m]:a?.[m]
  return n!=null&&Number.isFinite(n)&&n>=0?n:null
 }
 function metricLabel(m:Metric){
@@ -70,7 +71,7 @@ export class LiveMetrics{
    host.querySelector('.trendKey')!.innerHTML=lines.map((line,i)=>'<div class="flow"><span class="clip" style="color:'+color(line,i)+'">#'+(at+1)+' · '+name(line)+'</span><strong>'+display(series[i][at],m)+'</strong></div>').join('')
    host.querySelector('.watchValues')!.innerHTML=lines.map((line,i)=>{
     if(!line.live)return ''
-    return line.items.flatMap(r=>r.filter(a=>a?.status==='running')).map(live=>'<div class="liveNumbers"><div class="flow"><strong style="color:'+color(line,i)+'">'+name(line)+'</strong><small>'+t('실시간','Live')+' #'+(live.idx+1)+'</small></div><div>'+measures.map(k=>'<span>'+metricLabel(k)+'<b>'+display(value(live,k),k)+'</b></span>').join('')+'</div><small>'+num(live.tokens)+t(' 토큰',' tokens')+' · '+esc(live.source==='server'?t('서버 측정','Server metrics'):t('수신 시각 기준','Client timing'))+'</small></div>').join('')
+    return line.items.flatMap(r=>r.filter(a=>a?.status==='running')).map(a=>liveView(a)).map(live=>'<div class="liveNumbers"><div class="flow"><strong style="color:'+color(line,i)+'">'+name(line)+'</strong><small>'+t('실시간','Live')+' #'+(live.idx+1)+'</small></div><div>'+measures.map(k=>'<span>'+metricLabel(k)+'<b>'+(value(live,k)==null?(k==='prefill_tps'&&live.first_ms!=null?t('종료 후','On finish'):t('측정 중','Measuring')):display(value(live,k),k))+'</b></span>').join('')+'</div><small>'+(live.tokens==null?t('토큰 집계 대기','Awaiting usage'):num(live.tokens)+t(' 토큰',' tokens'))+' · '+esc(live.source==='server'?t('서버 실측','Server metrics'):t('수신 시각 기준','Client timing'))+'</small></div>').join('')
    }).join('')
   }
   host.querySelectorAll<HTMLButtonElement>('[data-metric]').forEach(b=>b.onclick=()=>{this.metric=b.dataset.metric as Metric;draw()})

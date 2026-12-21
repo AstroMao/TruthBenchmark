@@ -118,8 +118,13 @@ export async function validate(run){
  if(!legacy&&!online)flags.add('offline start')
  if(s.extra.seed===false||s.extra.seed===null)flags.add('no wire seed')
  const count=measured===rows.length?tokens:null
+ // Wall rates include queueing, grading and concurrent work. No guessed lane multipliers.
+ const inputs=rows.map(r=>r.prompt_n??(r.prompt_tokens!=null?r.prompt_tokens-(r.cached_tokens??0):null))
+ const inputCount=inputs.every(v=>int(v)&&v>=0)?inputs.reduce((a,b)=>a+b,0):null
+ const outputRate=duration>0&&count!=null?count*1000/duration:null
+ const inputRate=duration>0&&inputCount!=null?inputCount*1000/duration:null
  const key=await digest(stable([h.pack,legacy?'legacy/'+h.app:h.grader,m,s,p]))
- return {header:h,key,sharedAnswers:rows.filter(r=>!!r.answer).length,fingerprint:await digest(stable(hist)),output:await digest(stable(answers)),flags:[...flags],correct,areas,limits,accuracy:correct/2,tokens:count,perCorrect:correct&&count?count/(m.count*correct):null,tts:median(times)/1000,ttft:ttft.length===rows.length?median(ttft):null,decode:dt?decode*1000/dt:null,prefill:pt?pre*1000/pt:null,duration}
+ return {header:h,key,inputRate,outputRate,sharedAnswers:rows.filter(r=>!!r.answer).length,fingerprint:await digest(stable(hist)),output:await digest(stable(answers)),flags:[...flags],correct,areas,limits,accuracy:correct/2,tokens:count,perCorrect:correct&&count?count/(m.count*correct):null,tts:median(times)/1000,ttft:ttft.length===rows.length?median(ttft):null,decode:dt?decode*1000/dt:null,prefill:pt?pre*1000/pt:null,duration}
 }
 export function median(a){
  const v=a.filter(Number.isFinite).sort((a,b)=>a-b),n=v.length
@@ -130,7 +135,7 @@ export function aggregate(records){
  return [...groups.values()].map(g=>{
   const users=[...Map.groupBy(g,r=>r.uid).values()]
   const best={...g[0],users:users.length,runs:g.length}
-  for(const k of ['accuracy','tokens','perCorrect','tts','ttft','decode','prefill','duration']){
+  for(const k of ['accuracy','tokens','perCorrect','tts','ttft','decode','prefill','outputRate','inputRate','duration']){
    const v=users.map(rs=>median(rs.map(r=>r[k]))).filter(Number.isFinite)
    best[k]=median(v)
    best[k+'Mean']=v.length?v.reduce((a,b)=>a+b,0)/v.length:null

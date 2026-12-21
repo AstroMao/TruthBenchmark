@@ -114,7 +114,7 @@ function summarize(rows,individual){
   const correct=sum('correct'),total=200*group.length
   const r={...group[0],group,correct,total,accuracy:100*correct/total,
    areas:[0,1,2,3].map(i=>group.reduce((n,r)=>n+r.areas[i],0))}
-  for(const k of ['tokens','decode','prefill','tts','ttft','duration','perCorrect','size']){
+  for(const k of ['tokens','outputRate','inputRate','decode','prefill','tts','ttft','duration','perCorrect','size']){
    const vals=group.map(x=>k==='size'?size(x.header.profile):x[k])
    r[k]=vals.every(Number.isFinite)?(k==='tokens'?sum(k)/group.length:median(vals)):null
   }
@@ -123,8 +123,8 @@ function summarize(rows,individual){
 }
 export async function rankings(host,read,actions={}){
  const t=actions.t||((ko,en)=>en)
- const col={accuracy:t('정답률','Accuracy'),decode:t('디코드','Decode'),prefill:t('프리필','Prefill'),tokens:t('생성 토큰','Tokens'),perCorrect:t('정답당 토큰','Tokens / correct'),tts:t('응답 시간','Response time'),ttft:t('첫 토큰','First token'),duration:t('전체 시간','Duration'),size:t('용량','Size')}
- const units={decode:'tok/s',prefill:'tok/s',tts:t('초','s'),ttft:'ms',duration:t('분','min'),size:'GB'}
+ const col={accuracy:t('정답률','Accuracy'),outputRate:t('합산 출력','Total output'),inputRate:t('합산 입력','Total input'),decode:t('요청당 디코드','Decode / req'),prefill:t('요청당 프리필','Prefill / req'),tokens:t('생성 토큰','Tokens'),perCorrect:t('정답당 토큰','Tokens / correct'),tts:t('응답 시간','Response time'),ttft:t('첫 토큰','First token'),duration:t('전체 시간','Duration'),size:t('용량','Size')}
+ const units={outputRate:'tok/s',inputRate:'tok/s',decode:'tok/s',prefill:'tok/s',tts:t('초','s'),ttft:'ms',duration:t('분','min'),size:'GB'}
  const modes={quick:t('빠른 평가','Quick'),standard:t('표준 평가','Standard'),custom:t('사용자 지정','Custom')}
  const mode=h=>modes[h.mode.kind]+(h.mode.kind==='custom'?' '+h.mode.need+'/'+h.mode.count:'')
  const legacy=h=>h.legacy?t('이전 기록','Legacy')+' · v'+h.app:''
@@ -157,7 +157,7 @@ export async function rankings(host,read,actions={}){
   return '<span class="rkSchedule" data-exec="'+kind+'" title="'+esc(title+' · '+label)+'">'+esc(label)+'</span>'
  }
  const pick=t('모델 선택','Models')
- const tabs=['accuracy','decode','prefill','tokens','size']
+ const tabs=['accuracy','outputRate','inputRate','decode','prefill','tokens','size']
  host.innerHTML=`<section class="rkContent">
  <div class="rkTop">
  <div class="rkActions">
@@ -167,6 +167,7 @@ export async function rankings(host,read,actions={}){
  <button id="watch" disabled></button></div>
  <div class="rkOrder">${tabs.map(k=>'<button data-sort="'+k+'">'+col[k]+'</button>').join('')}<button id="rkExtra" hidden></button></div>
  </div>
+ <div class="rkBasis" hidden></div>
  <nav id="rkTree" hidden aria-label="${pick}"></nav>
  <div id="rkFilters" hidden>
  <div class="rkTools">
@@ -231,8 +232,9 @@ export async function rankings(host,read,actions={}){
  }
  function flatStats(p,r,k){
   const {bitsLabel,tag}=modelParts(p)
-  const fields=[tag,bitsLabel,metric(r,'size'),metric(r,'decode')]
-  if(k==='size'||k==='decode')fields[k==='size'?2:3]=pct(r.accuracy)
+  const other=({inputRate:'prefill',outputRate:'decode',prefill:'inputRate',decode:'outputRate'})[k]||'decode'
+  const fields=[tag,bitsLabel,metric(r,'size'),metric(r,other)?col[other]+' '+metric(r,other):null]
+  if(k==='size')fields[2]=pct(r.accuracy)
   return '<div class="rkInline">'+scheduleTag(r.header.settings)+fields.map(x=>'<span title="'+esc(x||'—')+'">'+esc(x||'—')+'</span>').join('')+'</div>'
  }
  function metric(r,k){
@@ -241,7 +243,7 @@ export async function rankings(host,read,actions={}){
  }
  const order=el('#sortBy'),min=el('#gbmin'),max=el('#gbmax')
  const choose=k=>{
-  descending=k===order.value?!descending:['accuracy','decode','prefill'].includes(k)
+  descending=k===order.value?!descending:['accuracy','outputRate','inputRate','decode','prefill'].includes(k)
   order.value=k;show()
  }
  function show(){
@@ -252,6 +254,9 @@ export async function rankings(host,read,actions={}){
   const extra=el('#rkExtra')
   extra.hidden=tabs.includes(k)
   extra.dataset.sort=k
+  const basis=el('.rkBasis')
+  basis.hidden=!['inputRate','outputRate','prefill','decode'].includes(k)
+  basis.textContent=k==='inputRate'||k==='outputRate'?t('전체 벤치 시간 기준 · 동시 요청 포함','Tokens per second over the entire run, including concurrent requests'):t('요청별 처리 시간 기준','Based on per-request processing time')
   const direction=descending?' ↓':' ↑'
   el('#reverse').textContent=descending?t('내림차순 ↓','Descending ↓'):t('오름차순 ↑','Ascending ↑')
   for(const button of el('.rkOrder').querySelectorAll('[data-sort]')){
@@ -289,7 +294,10 @@ export async function rankings(host,read,actions={}){
    const users=[...new Set(r.group.map(x=>x.user))]
    const owner='@'+users[0]+(users.length>1?t(' 외 '+(users.length-1)+'명',' +'+(users.length-1)):'')
    const {name,tag,bitsLabel}=modelParts(p)
-   const info=[tag, k==='size'?null:metric(r,'size'),k==='decode'?null:metric(r,'decode'),k==='tokens'?null:metric(r,'tokens')].filter(Boolean)
+   const pair={inputRate:'prefill',outputRate:'decode',prefill:'inputRate',decode:'outputRate'}
+   const other=pair[k]||(r.outputRate!=null?'outputRate':'decode')
+   const rate=metric(r,other)
+   const info=[tag,k==='size'?null:metric(r,'size'),rate?col[other]+' '+rate:null,k==='tokens'?null:metric(r,'tokens')].filter(Boolean)
    const caption=k==='accuracy'?counts(r):col[k]+' · '+t('정답률 ','Accuracy ')+pct(r.accuracy)
    const score=k==='accuracy'?pct(v):metric(r,k)||'—'
    const fraction=k==='accuracy'?v:peak?v/peak*100:0
@@ -355,6 +363,7 @@ export async function rankings(host,read,actions={}){
    block(t('벤치마크','Benchmark'),[
     [t('평가 모드','Mode'),mode(h)],[t('앱 버전','Version'),legacy(h)||'v'+h.app],
     [t('요청 방식','Request schedule'),schedule(s)],
+    ...['outputRate','decode','inputRate','prefill'].map(key=>[col[key],metric(r,key)||'—']),
     [t('토큰 한도','Max tokens'),fmt(x.max_completion_tokens??s.max_tokens,0)],
     [t('시작 시드','Base seed'),x.seed===false||x.seed===null?t('미전송','Not sent'):s.seed]
    ])+block(t('샘플링','Sampling'),[
@@ -428,7 +437,7 @@ export async function rankings(host,read,actions={}){
  }
  watch.onclick=()=>open(current.filter(r=>comparison.has(r.issue)))
  el('.rkOrder').onclick=e=>{const b=e.target.closest('button');if(b)choose(b.dataset.sort||order.value)}
- order.oninput=()=>{descending=['accuracy','decode','prefill'].includes(order.value);show()}
+ order.oninput=()=>{descending=['accuracy','outputRate','inputRate','decode','prefill'].includes(order.value);show()}
  el('#rkToggle').onclick=()=>{filters.hidden=!filters.hidden;el('#rkToggle').setAttribute('aria-expanded',String(!filters.hidden))}
  el('#reverse').onclick=()=>choose(order.value)
  el('#clearSize').onclick=()=>{min.value=max.value='';show()}

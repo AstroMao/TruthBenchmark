@@ -234,3 +234,7 @@ dialog.rankDialog[open]{display:flex;flex-direction:column}
  .tbRanks [data-tier="line"] .rkInline span:nth-child(n+4){display:none}
  .tbRanks [data-tier="line"] .rkName{grid-template-columns:36% 64%}
 }
+
+.tbRanks .rkOrder{flex-wrap:wrap}
+.tbRanks .rkOrder button{min-width:8cqw;padding-inline:1.1cqw;font-size:clamp(12px,1.45cqw,22px)}
+.tbRanks .rkBasis{color:#b7eee4;font-size:clamp(12px,1.25cqw,18px);margin:.6em 1.4cqw 0}

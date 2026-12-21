@@ -87,3 +87,5 @@ curl.exe -fsSL "https://github.com/yunjingyu/TruthBenchmark/releases/latest/down
 소스에서 설치판을 만들려면 [Windows 빌드 안내](docs/build.md)에 따라 `.\build-public.cmd`를 실행합니다. [자료 출처와 배포 조건](docs/distribution.md)도 확인하세요.
 
 © 2026 BaireDon · [MIT](LICENSE) · [기여 및 AI PR](CONTRIBUTING.md) · [보안](SECURITY.md) · [고지](NOTICE.txt)
+
+[커뮤니티 랭킹](https://yunjingyu.github.io/TruthBenchmark-Results/) · [참여 설정과 공개 범위](docs/community.md)

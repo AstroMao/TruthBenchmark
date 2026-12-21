@@ -1,3 +1,4 @@
+import {beginCommunity,finishCommunity,pendingRecipe,consumeRecipe} from './community'
 import { Channel,invoke } from '@tauri-apps/api/core'
 import { Board } from './board'
 import { Attempt, counted, Detail, Line, Mode, Run, Settings, group, remaining, loopbackEndpoint, quick, standard } from './domain'
@@ -104,6 +105,11 @@ export class Session{
     }
    }
   }finally{this.starting=false}
+  this.starting=true
+  try{
+   await Promise.all(queues.map(({line,connection:c})=>beginCommunity(b.pack,line,c.url,!!c.run,mode,conns.filter(x=>x.url===c.url&&x.model===c.model&&x.execution==='independent').length)))
+   if(!conns[0].run&&b.pack.kind==='truth200')consumeRecipe()
+  }catch(e){toast(e)}finally{this.starting=false}
   b.drain=false
   this.jobs=queues.flatMap(q=>q.workers)
   const newLines=queues.map(q=>q.line)
@@ -120,7 +126,7 @@ export class Session{
       for(const peer of q.workers)if(peer.state)this.cancel(peer)
      }
     }))}
-    finally{q.connection.key='';q.line.live=false;q.line.concurrency=undefined;this.update(true)}
+    finally{q.connection.key='';q.line.live=false;q.line.concurrency=undefined;this.update(true);finishCommunity(q.line)}
   }))}finally{
    this.jobs=[];b.drain=false
    if(!b.pinned)b.pos=b.complete?b.pack.items.length:(b.lines[b.panel.selected]?.current??b.idx)+1
@@ -154,7 +160,7 @@ export class Session{
     a.prefill_tps=chunk.prefill_tps??a.prefill_tps
     a.decode_tps=chunk.decode_tps??a.decode_tps
     a.source=chunk.source;a.more=chunk.more??a.more
-    d.points!.push([Math.round(chunk.ms),d.text.length,d.reasoning.length])
+    d.points!.push([Math.round(chunk.ms),d.text.length,d.reasoning.length,chunk.tokens??null])
     this.update(recovered)
    }
    try{
@@ -249,7 +255,7 @@ const isObject=(x:unknown):x is Options=>!!x&&typeof x==='object'&&!Array.isArra
 
 // One server owns its sampling and reasoning settings. Extra JSON and the
 // dedicated controls edit the same wire fields, never two competing overlays.
-function inference(host:HTMLElement,original:Settings|undefined,saved:Run[],sync:()=>void){
+function inference(host:HTMLElement,original:Settings|undefined,saved:Run[],sync:()=>void,preset?:Settings){
  const server=t('서버 기본','Server default')
  const numberField=(key:string,label:string,attrs:string)=>`<label>${label}<input class="${key}" type="number" ${attrs}></label>`
  host.innerHTML=`
@@ -322,7 +328,7 @@ function inference(host:HTMLElement,original:Settings|undefined,saved:Run[],sync
   raw.value=JSON.stringify(s.extra??{},null,2)
   reflect(s.extra??{});report()
  }
- fill(original??defaults)
+ fill(original??preset??defaults)
  if(original)return ()=>original
  const load=host.querySelector<HTMLSelectElement>('.copyInference')
  if(load)load.onchange=()=>{
@@ -387,7 +393,8 @@ export function setup(session:Session,resume:boolean,focus?:Line){
  const eligible=b.lines.filter(l=>l.run.settings&&!(l.run as Run & {imported?:boolean}).imported&&!l.run.archive&&l.items.some(r=>r.slice(0,b.mode.count).filter(counted).length<b.mode.count))
  const pending=resume?eligible:[]
  if(resume&&!pending.length){toast(t('이어서 실행할 기록이 없습니다.','Nothing to resume.'));return}
- const mode=resume||b.mode.kind!=='archive'?b.mode:quick
+ const recipe=!resume&&b.pack.kind==='truth200'?pendingRecipe?.header:null
+ const mode:Mode=recipe?.mode??(resume||b.mode.kind!=='archive'?b.mode:quick)
  const saved=b.lines.map(l=>l.run).filter(r=>!!r.settings&&!r.archive&&!(r as Run&{imported?:boolean}).imported)
  const readers=new WeakMap<HTMLElement,()=>Settings>()
  const sessionKey='tb-url:'+(project||'local')
@@ -523,7 +530,7 @@ export function setup(session:Session,resume:boolean,focus?:Line){
   <div><label class="check"><input class="reconnect" type="checkbox"> ${t('연결이 끊기면 같은 회차 다시 요청','Retry the same attempt after a disconnect')}</label>
   <div class="reconnectHint">${t('이전 응답은 합치지 않습니다. 유료 서버는 재요청에 추가 비용이 들 수 있습니다.','A retry restarts the response. Paid servers may bill the new request.')}</div></div>
   <div class="hint status" role="status" hidden></div>`
-  readers.set(el,inference(el.querySelector<HTMLElement>('.inference')!,l?.run.settings,saved,sync))
+  readers.set(el,inference(el.querySelector<HTMLElement>('.inference')!,l?.run.settings,saved,sync,recipe?.settings))
   if(l){
    if(focus)el.querySelector<HTMLInputElement>('.enabled')!.checked=focus===l
   }
@@ -546,11 +553,13 @@ export function setup(session:Session,resume:boolean,focus?:Line){
    lanes.append(lane);removals()
   }
   get('moreLane').onclick=()=>{addLane();sync()}
-  get('preset').value=l?.run.settings?.execution==='parallel'?'parallel':'serial'
+  get('preset').value=recipe?.settings.execution??(l?.run.settings?.execution==='parallel'?'parallel':'serial')
+  if(recipe)get('slots').value=String(recipe.settings.concurrency)
   get('preset').onchange=()=>{
    if(execution(el)==='independent'&&!lanes.querySelector('.benchLane'))for(let j=0;j<3;j++)addLane()
    sync()
   }
+  if(recipe?.settings.execution==='independent')for(let z=0;z<recipe.settings.lanes;z++)addLane()
   const selector=el.querySelector<HTMLSelectElement>('.serverProfile')
   const status=(message:unknown)=>{const out=get('status');out.hidden=false;out.textContent=String(message)}
   let query=0
@@ -593,6 +602,13 @@ export function setup(session:Session,resume:boolean,focus?:Line){
  }
  modal().addEventListener('close',()=>form.querySelectorAll<HTMLInputElement>('.key').forEach(input=>input.value=''),{once:true})
  if(resume)pending.forEach(add);else add()
+ if(recipe){
+  const banner=document.createElement('div');banner.className='flow'
+  banner.textContent='#'+pendingRecipe.issue+' · '+recipe.profile.name+' · '+recipe.profile.engine+' · '+t('추론 설정 적용','Sampling settings applied')
+  const reset=document.createElement('button');reset.type='button';reset.textContent=t('초기화','Reset')
+  reset.onclick=()=>{consumeRecipe();setup(session,false)}
+  banner.append(reset);form.prepend(banner)
+ }
  if($('#add'))$('#add').onclick=()=>{add();sync()}
  form.oninput=sync;sync()
  form.onkeydown=e=>{if(e.key==='Enter'&&(e.target as HTMLElement).tagName==='INPUT')e.preventDefault()}

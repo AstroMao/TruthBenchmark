@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod community;
 mod runner;
 mod video;
 mod store;
@@ -48,7 +49,7 @@ fn main(){
  .manage(video::VideoState::default()).manage(grade::Grader::default())
  .setup(|app|{app.manage(store::Db::open(app.handle()).map_err(std::io::Error::other)?);Ok(())})
  .invoke_handler(tauri::generate_handler![
-    bootstrap::public_setup,bootstrap::public_build,bootstrap::prepare_truth,pack::list_packs,pack::import_pack,pack::select_pack,grade::get_pack,grade::grade_answer,runner::models,runner::generate,runner::cancel_request,
+    community::community_enabled,community::community_github,community::community_read,community::community_file,community::community_unchanged,community::community_hardware,bootstrap::public_setup,bootstrap::public_build,bootstrap::prepare_truth,pack::list_packs,pack::import_pack,pack::select_pack,grade::get_pack,grade::grade_answer,runner::models,runner::generate,runner::cancel_request,
     store::list_projects,store::delete_project,store::save_project,store::project_counts,store::list_runs,store::load_attempts,store::load_detail,store::save_run,store::save_attempt,store::export_record,store::import_record,
     updates::check_update,updates::download_update,updates::install_update,updates::staged_update,updates::update_result,
     component_notices,startup_options,save_video,video::encoder_status,video::prepare_encoder,video::video_start,video::video_frame,video::video_finish,video::video_cancel])

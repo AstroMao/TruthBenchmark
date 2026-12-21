@@ -66,3 +66,5 @@ Project records stay on your PC. Questions go to the server you select. Please k
 Run `build-public.cmd` on Windows x64 with the [build tools](docs/build.md) installed. AI-assisted PRs are welcome. Review your changes and include what you tested.
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Updates](docs/release.md) · [MIT license](LICENSE) · [Notices](NOTICE.txt)
+
+[Community rankings](https://yunjingyu.github.io/TruthBenchmark-Results/) · [Sharing settings and privacy](docs/community.md)

@@ -1,4 +1,5 @@
 import './style.css'
+import {startCommunity} from './community'
 import {prepareLibrary} from './bootstrap'
 import {Hub} from './hub'
 import {startUpdates} from './updates'
@@ -108,6 +109,7 @@ function packAreas(p:Pack){
 }
 async function init(){
  pack=await prepareLibrary()
+ void startCommunity().catch(e=>toast(e))
  board=new Board(pack,[],quick)
  hub=new Hub(pack,()=>records,openRecords,()=>board.running||!!exportJob||session.starting||session.jobs.length>0)
  session=new Session(board,mount)

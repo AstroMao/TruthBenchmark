@@ -9,6 +9,7 @@
       "DOM.Iterable"
     ],
     "strict": true,
+    "allowJs": true,
     "skipLibCheck": true,
     "isolatedModules": true,
     "types": [

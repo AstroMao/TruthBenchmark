@@ -56,8 +56,7 @@ CREATE TABLE IF NOT EXISTS attempts (
 
 PACK_SCHEMA = """
 CREATE TABLE IF NOT EXISTS packs (
-    hash TEXT PRIMARY KEY, name TEXT NOT NULL, count INTEGER NOT NULL, items BLOB NOT NULL,
-    kind TEXT NOT NULL DEFAULT 'custom'
+    hash TEXT PRIMARY KEY, name TEXT NOT NULL, count INTEGER NOT NULL, items BLOB NOT NULL
 );
 CREATE TABLE IF NOT EXISTS selection (id INTEGER PRIMARY KEY CHECK(id=1), hash TEXT NOT NULL);
 """
@@ -297,9 +296,6 @@ class PackCatalog:
         DATA.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(str(PACK_DB_FILE), check_same_thread=False)
         self.db.executescript(PACK_SCHEMA)
-        cols = [r[1] for r in self.db.execute("PRAGMA table_info(packs)")]
-        if "kind" not in cols:
-            self.db.execute("ALTER TABLE packs ADD COLUMN kind TEXT NOT NULL DEFAULT 'custom'")
         self.built = self._builtin()
         self.active = self.built
         row = self.db.execute("SELECT hash FROM selection WHERE id=1").fetchone()
@@ -335,7 +331,7 @@ class PackCatalog:
             return self.active
         if hash_value == self.built["hash"]:
             return self.built
-        row = self.db.execute("SELECT name, items, kind FROM packs WHERE hash=?", (hash_value,)).fetchone()
+        row = self.db.execute("SELECT name, items FROM packs WHERE hash=?", (hash_value,)).fetchone()
         if not row:
             raise err("이 기기에서 해당 문제집을 찾을 수 없습니다.")
         if digest(row[1]) != hash_value:
@@ -344,7 +340,7 @@ class PackCatalog:
             items = json.loads(row[1])
         except ValueError:
             raise err("저장된 문제집이 손상되었습니다.")
-        return {"name": row[0], "hash": hash_value, "kind": row[2] or "custom", "items": items}
+        return {"name": row[0], "hash": hash_value, "kind": "custom", "items": items}
 
     def resolve(self, hash_value=None) -> dict:
         return self._resolve(hash_value) if hash_value else self.active
@@ -352,9 +348,8 @@ class PackCatalog:
     def activate(self, p: dict, imported: bool) -> dict:
         with self.db:
             if imported:
-                self.db.execute("INSERT INTO packs(hash,name,count,items,kind) VALUES (?,?,?,?,?)",
-                                (p["hash"], p["name"], len(p["items"]), p["_payload"],
-                                 p.get("kind", "custom")))
+                self.db.execute("INSERT INTO packs(hash,name,count,items) VALUES (?,?,?,?)",
+                                (p["hash"], p["name"], len(p["items"]), p["_payload"]))
             self.db.execute("INSERT OR REPLACE INTO selection(id,hash) VALUES(1,?)", (p["hash"],))
         self.active = p
         return pack_view(self.active)
@@ -364,44 +359,13 @@ class PackCatalog:
         first = self.built
         out = [{"hash": first["hash"], "name": first["name"], "kind": first["kind"],
                 "count": len(first["items"]), "active": current == first["hash"]}]
-        for key, name, count, kind in self.db.execute(
-                "SELECT hash,name,count,kind FROM packs ORDER BY rowid DESC"):
+        for key, name, count in self.db.execute(
+                "SELECT hash,name,count FROM packs ORDER BY rowid DESC"):
             if key == first["hash"]:
                 continue
-            out.append({"hash": key, "name": name, "count": count, "kind": kind or "custom",
+            out.append({"hash": key, "name": name, "count": count, "kind": "custom",
                         "active": current == key})
         return out
-
-    SPLIT_LABELS = {"math": "Math", "code": "Coding", "reason": "Science", "ifeval": "Instructions"}
-
-    def create_splits(self):
-        """Split the builtin Truth 200 into one pack per subject.
-
-        Items keep every original field (answers, _tests, choice_order,
-        instruction specs) and the packs are stored with kind 'truth200',
-        so grading still goes through the real worker per item. Idempotent:
-        existing entries (by hash or name) are left untouched, and the
-        active selection is never changed.
-        """
-        by_cat: dict = {}
-        for it in self.built["items"]:
-            by_cat.setdefault(str(it.get("category", "?")), []).append(it)
-        made = []
-        with self.db:
-            for cat in sorted(by_cat):
-                items = by_cat[cat]
-                name = "Truth 200 · " + self.SPLIT_LABELS.get(cat, cat)
-                payload = canonical(items)
-                hash_value = digest(payload)
-                row = self.db.execute("SELECT hash FROM packs WHERE hash=? OR name=?",
-                                      (hash_value, name)).fetchone()
-                if row:
-                    made.append({"name": name, "hash": row[0], "count": len(items), "created": False})
-                    continue
-                self.db.execute("INSERT INTO packs(hash,name,count,items,kind) VALUES (?,?,?,?,?)",
-                                (hash_value, name, len(items), payload, "truth200"))
-                made.append({"name": name, "hash": hash_value, "count": len(items), "created": True})
-        return made
 
     def import_content(self, content: bytes, filename: str) -> dict:
         incoming = parse_pack_file(content, filename, "custom")
